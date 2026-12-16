@@ -12,6 +12,8 @@
 | **Chuỗi chứng thư** | Tự tải CA trung gian/gốc còn thiếu qua AIA và nhúng vào chữ ký (gốc VGCA thường không có sẵn trong Windows). |
 | **Con dấu** | Tiếng Việt có dấu (nhúng subset font Arial), kéo thả vị trí trên bản xem trước trang; đặt đúng trên trang xoay. |
 | **Hàng loạt** | Ký nhiều tệp một lần, nhập PIN một lần cho cả lô. |
+| **Xem trước** | Thu phóng 25–400% bằng **Ctrl + lăn chuột** (giữ nguyên điểm dưới con trỏ), chụm hai ngón trên touchpad, `Ctrl` + `=` / `−` / `0` hoặc nút trên thanh trang; phóng to thì cuộn hoặc kéo nền để di chuyển, ảnh trang được dựng lại nét theo mức thu phóng và DPI màn hình. |
+| **Giao diện co giãn** | Dùng được từ cửa sổ 900 × 600 tới màn 4K: màn hẹp thu thanh bên thành cột biểu tượng, co danh sách và bảng tuỳ chọn; lưới thẻ (Chứng thư số, Hướng dẫn) đổi số cột theo bề rộng. |
 | **Hướng dẫn** | Trang Hướng dẫn ngay trong ứng dụng: Mộc làm được gì, bắt đầu nhanh, cách dùng từng tính năng, xử lý sự cố. |
 
 ## Cài đặt
@@ -97,8 +99,8 @@ moc/
 │       └── src/
 │           ├── store.rs   cập nhật qua Microsoft Store
 │           ├── state/     trạng thái và thao tác: tài liệu, chứng thư, con dấu, luồng ký
-│           ├── views/     khung cửa sổ và các trang (sign/, certs, history, settings, help)
-│           ├── ui/        thành phần dùng lại: nút, chip, công tắc, ô nhập (IME)
+│           ├── views/     khung cửa sổ, bố cục co giãn (Layout) và các trang (sign/, certs, history, settings, help)
+│           ├── ui/        thành phần dùng lại: nút, chip, công tắc, ô nhập (IME), tooltip
 │           └── theme.rs   bảng màu giấy – mực – đỏ son
 ├── packaging/         AppxManifest.xml + logo cho gói MSIX
 ├── scripts/           verify.py, package.ps1, make-logos.ps1

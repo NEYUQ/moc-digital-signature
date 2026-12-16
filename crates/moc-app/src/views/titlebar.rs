@@ -58,8 +58,9 @@ impl MocApp {
                     .gap(px(12.))
                     .px(px(24.))
                     .window_control_area(WindowControlArea::Drag)
-                    .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(title))
-                    .child(div().text_size(px(12.5)).text_color(t::ink3()).child(sub)),
+                    .min_w_0()
+                    .child(div().flex_none().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(title))
+                    .child(div().min_w_0().truncate().text_size(px(12.5)).text_color(t::ink3()).child(sub)),
             )
             .child(
                 div()

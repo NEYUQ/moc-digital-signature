@@ -99,6 +99,9 @@ impl MocApp {
     }
 
     pub fn select_doc(&mut self, idx: usize, cx: &mut Context<Self>) {
+        if self.selected_doc != Some(idx) {
+            self.scroll_preview_top();
+        }
         self.selected_doc = Some(idx);
         self.clamp_stamp();
         self.ensure_preview(cx);
@@ -161,7 +164,12 @@ impl MocApp {
         if let Some(i) = self.selected_doc
             && let Some(d) = self.docs.get_mut(i)
         {
-            d.view_page = page.min(d.page_count().saturating_sub(1));
+            let page = page.min(d.page_count().saturating_sub(1));
+            if d.view_page != page {
+                d.view_page = page;
+                let off = self.preview_scroll.offset();
+                self.preview_scroll.set_offset(gpui::point(off.x, gpui::px(0.)));
+            }
         }
         self.clamp_stamp();
         self.ensure_preview(cx);
@@ -174,7 +182,9 @@ impl MocApp {
             return;
         }
         let key = (doc.path.clone(), doc.view_page);
-        if self.previews.contains_key(&key) || self.preview_loading.contains(&key) {
+        let width = self.preview_px;
+        let sharp_enough = self.previews.get(&key).is_some_and(|p| p.width_px >= width);
+        if sharp_enough || self.preview_loading.contains(&key) {
             return;
         }
         let password = doc.password.clone();
@@ -186,7 +196,7 @@ impl MocApp {
                 .spawn(async move {
                     // Vẽ ở tiến trình con: Windows.Data.Pdf không được nạp vào tiến trình GPUI.
                     let exe = std::env::current_exe()?;
-                    moc_core::pdf::preview::render_page_isolated(&exe, &path, page as u32, 1100, password.as_deref())
+                    moc_core::pdf::preview::render_page_isolated(&exe, &path, page as u32, width, password.as_deref())
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -194,7 +204,12 @@ impl MocApp {
                 match res {
                     Ok(r) => {
                         let image = Arc::new(Image::from_bytes(ImageFormat::Png, r.png));
-                        this.previews.insert(key, PreviewImage { image });
+                        this.previews.insert(key, PreviewImage { image, width_px: width });
+                        // Trong lúc dựng, người dùng có thể đã phóng to thêm.
+                        this.ensure_preview(cx);
+                    }
+                    Err(_) if this.previews.contains_key(&key) => {
+                        // Ảnh cũ vẫn dùng được; chỉ bản nét hơn không dựng được.
                     }
                     Err(e) => {
                         if let Some(d) = this.docs.iter_mut().find(|d| d.path == key.0) {

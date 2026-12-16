@@ -1,14 +1,16 @@
 //! Thanh bên: thương hiệu, việc chính (ký, lịch sử, chứng thư), tiện ích ở đáy
-//! (hướng dẫn, cài đặt), trạng thái chứng thư.
+//! (hướng dẫn, cài đặt), trạng thái chứng thư. Cửa sổ hẹp: chỉ còn cột biểu tượng.
 
-use super::{SIDEBAR_W, TOPBAR_H};
+use super::{Layout, TOPBAR_H};
 use crate::state::{MocApp, Page};
 use crate::theme as t;
-use crate::ui::icon;
-use gpui::{Context, FontWeight, IntoElement, WindowControlArea, div, prelude::*, px};
+use crate::ui::{self, icon};
+use gpui::{Context, FontWeight, IntoElement, Window, WindowControlArea, div, prelude::*, px};
 
 impl MocApp {
-    pub(crate) fn render_sidebar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let layout = Layout::of(window);
+        let compact = layout.compact_nav;
         let nav = |this: &Self,
                    id: &'static str,
                    label: &'static str,
@@ -38,18 +40,79 @@ impl MocApp {
                 })
                 .when(!active, |d| d.hover(|s| s.bg(t::hover())))
                 .child(icon(ic, 17., if active { t::seal() } else { t::ink3() }))
-                .child(div().flex_1().child(label))
-                .children(
-                    count
-                        .filter(|c| *c > 0)
-                        .map(|c| div().text_size(px(11.5)).text_color(t::ink3()).child(c.to_string())),
-                )
+                .when(!compact, |d| {
+                    d.child(div().flex_1().child(label)).children(
+                        count
+                            .filter(|c| *c > 0)
+                            .map(|c| div().text_size(px(11.5)).text_color(t::ink3()).child(c.to_string())),
+                    )
+                })
+                .when(compact, |d| {
+                    // Chỉ biểu tượng: số đếm thành chấm nhỏ, tên hiện khi rê chuột.
+                    d.relative()
+                        .justify_center()
+                        .px_0()
+                        .children(count.filter(|c| *c > 0).map(|c| {
+                            div()
+                                .absolute()
+                                .top(px(2.))
+                                .right(px(4.))
+                                .min_w(px(15.))
+                                .h(px(15.))
+                                .px(px(3.))
+                                .rounded_full()
+                                .bg(t::surface_sunken())
+                                .border_1()
+                                .border_color(t::border())
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .text_size(px(9.5))
+                                .text_color(t::ink2())
+                                .child(c.to_string())
+                        }))
+                        .tooltip(ui::tooltip(label))
+                })
                 .on_click(cx.listener(move |this, _, _, cx| this.navigate(page, cx)))
         };
 
         // Cùng một con số cho mục điều hướng và thẻ trạng thái: chỉ đếm chứng thư còn hiệu lực.
         let valid_certs = self.identities.iter().filter(|i| i.cert.is_valid_now()).count();
         let id = self.current_identity().cloned();
+        let status_color = if self.scanning {
+            t::warn()
+        } else if id.is_some() {
+            t::ok()
+        } else {
+            t::border_strong()
+        };
+        if compact {
+            let tip = match &id {
+                Some(id) => format!("{} · {}", id.cert.subject_cn, id.source.kind_label()),
+                None if self.scanning => "Đang dò thiết bị…".to_string(),
+                None => "Chưa thấy chứng thư".to_string(),
+            };
+            let token_status = div()
+                .id("token-status")
+                .mx_auto()
+                .mb(px(12.))
+                .size(px(40.))
+                .relative()
+                .rounded(px(9.))
+                .border_1()
+                .border_color(t::border())
+                .bg(t::app_bg())
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover(|s| s.border_color(t::border_strong()))
+                .on_click(cx.listener(|this, _, _, cx| this.navigate(Page::Certs, cx)))
+                .child(icon("usb", 17., t::ink2()))
+                .child(div().absolute().top(px(5.)).right(px(5.)).size(px(7.)).rounded_full().bg(status_color))
+                .tooltip(ui::tooltip(tip));
+            return self.sidebar_frame(layout, nav, valid_certs, token_status.into_any_element(), cx);
+        }
         let token_status = div()
             .id("token-status")
             .mx(px(12.))
@@ -72,13 +135,7 @@ impl MocApp {
                     .gap(px(7.))
                     .text_size(px(11.5))
                     .text_color(t::ink3())
-                    .child(div().size(px(7.)).rounded_full().bg(if self.scanning {
-                        t::warn()
-                    } else if id.is_some() {
-                        t::ok()
-                    } else {
-                        t::border_strong()
-                    }))
+                    .child(div().size(px(7.)).rounded_full().bg(status_color))
                     .child(if self.scanning {
                         "Đang dò thiết bị…".to_string()
                     } else {
@@ -109,8 +166,28 @@ impl MocApp {
                 None => div().text_size(px(12.)).text_color(t::ink2()).child("Cắm USB Token hoặc thêm tệp PFX"),
             });
 
+        self.sidebar_frame(layout, nav, valid_certs, token_status.into_any_element(), cx)
+    }
+
+    fn sidebar_frame(
+        &mut self,
+        layout: Layout,
+        nav: impl Fn(
+            &Self,
+            &'static str,
+            &'static str,
+            &'static str,
+            Page,
+            Option<usize>,
+            &mut Context<Self>,
+        ) -> gpui::Stateful<gpui::Div>,
+        valid_certs: usize,
+        token_status: gpui::AnyElement,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let compact = layout.compact_nav;
         div()
-            .w(px(SIDEBAR_W))
+            .w(px(layout.sidebar_w))
             .flex_none()
             .h_full()
             .flex()
@@ -126,23 +203,28 @@ impl MocApp {
                     .flex()
                     .items_center()
                     .gap(px(10.))
-                    .px(px(18.))
+                    .when(compact, |d| d.justify_center())
+                    .when(!compact, |d| d.px(px(18.)))
                     .window_control_area(WindowControlArea::Drag)
                     .child(seal_mark(26.))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .child(div().text_size(px(15.)).font_weight(FontWeight::BOLD).child("Mộc"))
-                            .child(div().text_size(px(10.5)).text_color(t::ink3()).mt(px(-2.)).child("Ký số tài liệu")),
-                    ),
+                    .when(!compact, |d| {
+                        d.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .child(div().text_size(px(15.)).font_weight(FontWeight::BOLD).child("Mộc"))
+                                .child(
+                                    div().text_size(px(10.5)).text_color(t::ink3()).mt(px(-2.)).child("Ký số tài liệu"),
+                                ),
+                        )
+                    }),
             )
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap(px(2.))
-                    .px(px(10.))
+                    .px(px(if compact { 12. } else { 10. }))
                     .pt(px(8.))
                     .child(nav(self, "nav-sign", "Ký tài liệu", "pen", Page::Sign, Some(self.docs.len()), cx))
                     .child(nav(self, "nav-history", "Lịch sử ký", "clock", Page::History, None, cx))
@@ -155,12 +237,13 @@ impl MocApp {
                     .flex()
                     .flex_col()
                     .gap(px(2.))
-                    .px(px(10.))
+                    .px(px(if compact { 12. } else { 10. }))
                     .pb(px(8.))
                     .child(nav(self, "nav-help", "Hướng dẫn", "book", Page::Help, None, cx))
                     .child(nav(self, "nav-settings", "Cài đặt", "sliders", Page::Settings, None, cx)),
             )
             .child(token_status)
+            .into_any_element()
     }
 }
 

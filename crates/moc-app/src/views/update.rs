@@ -6,6 +6,15 @@ use crate::ui::{button, icon};
 use gpui::{AnyElement, Context, FontWeight, IntoElement, div, prelude::*, px};
 
 impl MocApp {
+    /// Dải thông báo đang hiện (để trừ chiều cao khi tính chỗ cho trang PDF).
+    pub(crate) fn update_banner_shown(&self) -> bool {
+        match self.update {
+            UpdateState::Mandatory => true,
+            UpdateState::Optional => !self.update_dismissed,
+            _ => false,
+        }
+    }
+
     pub(crate) fn render_update_banner(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let mandatory = match self.update {
             UpdateState::Mandatory => true,
@@ -24,8 +33,8 @@ impl MocApp {
                 .flex()
                 .items_center()
                 .gap(px(12.))
+                .h(px(super::BANNER_H))
                 .px(px(24.))
-                .py(px(9.))
                 .border_b_1()
                 .border_color(t::border())
                 .bg(if mandatory { t::seal_soft() } else { t::surface_sunken() })

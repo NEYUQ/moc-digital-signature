@@ -74,6 +74,20 @@ impl StampPage {
 
 pub struct PreviewImage {
     pub image: Arc<Image>,
+    /// Bề rộng (px) ảnh đã dựng — phóng to quá mức này thì dựng lại nét hơn.
+    pub width_px: u32,
+}
+
+/// Bề rộng ảnh trang nhỏ nhất / lớn nhất khi dựng (px).
+pub const PREVIEW_PX_MIN: u32 = 1100;
+
+pub const PREVIEW_PX_MAX: u32 = 4800;
+
+/// Làm tròn bề rộng cần dựng lên bậc gần nhất (bước 700 px) để không dựng lại liên tục khi thu phóng.
+pub fn preview_tier(needed_px: f32) -> u32 {
+    const STEP: u32 = 700;
+    let n = needed_px.max(0.).ceil() as u32;
+    n.div_ceil(STEP).saturating_mul(STEP).clamp(PREVIEW_PX_MIN, PREVIEW_PX_MAX)
 }
 
 #[derive(Clone)]

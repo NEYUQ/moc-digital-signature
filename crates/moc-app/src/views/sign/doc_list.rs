@@ -1,6 +1,5 @@
 //! Danh sách tài liệu bên trái.
 
-use super::*;
 use crate::state::{DocStatus, MocApp};
 use crate::theme as t;
 use crate::ui::{self, icon, icon_button};
@@ -8,7 +7,7 @@ use gpui::{Context, ExternalPaths, FontWeight, IntoElement, div, prelude::*, px}
 use moc_core::PasswordError;
 
 impl MocApp {
-    pub(crate) fn render_doc_list(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_doc_list(&mut self, width: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let selected = self.selected_doc;
         let signing = self.signing;
         let rows = self.docs.iter().enumerate().map(|(i, d)| {
@@ -134,7 +133,7 @@ impl MocApp {
         });
 
         div()
-            .w(px(LIST_W))
+            .w(px(width))
             .flex_none()
             .h_full()
             .flex()

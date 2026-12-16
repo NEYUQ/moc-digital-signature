@@ -7,7 +7,7 @@ use gpui::{AnyElement, Context, FontWeight, IntoElement, SharedString, Window, d
 use moc_core::KeySource;
 
 impl MocApp {
-    pub fn render_certs(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub fn render_certs(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let selected = self.selected_identity.clone();
         let cards = self.identities.iter().enumerate().map(|(i, id)| {
             let key = id.id();
@@ -193,6 +193,7 @@ impl MocApp {
         });
 
         let warnings = self.warnings.clone();
+        let cols = super::Layout::of(window).grid_cols(380., 16.);
         div()
             .id("certs-page")
             .size_full()
@@ -245,7 +246,7 @@ impl MocApp {
                     "Cắm USB Token và chắc chắn đã cài driver/phần mềm của nhà cung cấp (VNPT-CA, Viettel-CA, BKAV-CA, FPT-CA, MISA…). Nếu token chỉ có thư viện PKCS#11, thêm tệp .dll trong Cài đặt.",
                 )))
             })
-            .child(div().grid().grid_cols(2).gap(px(16.)).children(cards))
+            .child(div().grid().grid_cols(cols).gap(px(16.)).children(cards))
             .into_any_element()
     }
 }

@@ -7,12 +7,14 @@ mod notify;
 mod signing;
 mod stamp;
 mod update;
+mod zoom;
 
 pub use model::*;
 pub use update::UpdateState;
+pub use zoom::{PREVIEW_PAD, Pan, ZOOM_MAX, ZOOM_MIN, Zoom, ZoomAnchor, wheel_factor};
 
 use crate::ui::TextInput;
-use gpui::{App, AppContext, Context, Entity, PathPromptOptions, Window};
+use gpui::{App, AppContext, Context, Entity, FocusHandle, PathPromptOptions, ScrollHandle, Window};
 use moc_core::config::{self};
 use moc_core::keystore::pkcs11::Pkcs11Library;
 use moc_core::{HistoryEntry, Identity, PdfFormat, Settings, Vendor};
@@ -40,6 +42,17 @@ pub struct MocApp {
     pub drag: Option<Drag>,
     /// Kích thước (px) khung trang đang hiển thị — để đổi kéo chuột ra tỉ lệ.
     pub page_box: (f32, f32),
+    /// Mức thu phóng bản xem trước (giữ khi đổi trang/tài liệu).
+    pub zoom: Zoom,
+    /// Tỉ lệ px/pt "vừa khung" của lần vẽ gần nhất.
+    pub fit_scale: f32,
+    pub zoom_anchor: Option<ZoomAnchor>,
+    pub preview_scroll: ScrollHandle,
+    /// Giữ focus cho vùng xem trước để nhận phím tắt thu phóng (Ctrl + = / − / 0).
+    pub preview_focus: FocusHandle,
+    pub pan: Option<Pan>,
+    /// Bề rộng (px thật) nên dùng khi dựng ảnh trang, theo mức thu phóng và DPI.
+    pub preview_px: u32,
 
     pub modal: Option<Modal>,
     pub toasts: Vec<Toast>,
@@ -109,6 +122,13 @@ impl MocApp {
             stamp_page: StampPage::Last,
             drag: None,
             page_box: (1.0, 1.0),
+            zoom: Zoom::Fit,
+            fit_scale: 1.0,
+            zoom_anchor: None,
+            preview_scroll: ScrollHandle::new(),
+            preview_focus: cx.focus_handle(),
+            pan: None,
+            preview_px: PREVIEW_PX_MIN,
             modal: None,
             toasts: Vec::new(),
             next_toast: 0,

@@ -52,6 +52,8 @@ icons!(
     "book",
     "shield",
     "terminal",
+    "minus",
+    "fit",
 );
 
 impl AssetSource for Assets {

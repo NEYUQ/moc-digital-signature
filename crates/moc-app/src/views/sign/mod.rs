@@ -8,10 +8,6 @@ mod preview;
 use crate::state::MocApp;
 use gpui::{AnyElement, Context, ExternalPaths, IntoElement, Window, div, prelude::*};
 
-const LIST_W: f32 = 272.;
-
-const PANEL_W: f32 = 324.;
-
 impl MocApp {
     pub fn render_sign(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let root = div()
@@ -22,9 +18,10 @@ impl MocApp {
         if self.docs.is_empty() {
             return root.child(self.render_dropzone(cx)).into_any_element();
         }
-        root.child(self.render_doc_list(cx))
-            .child(self.render_preview(window, cx))
-            .child(self.render_panel(cx))
+        let layout = crate::views::Layout::of(window);
+        root.child(self.render_doc_list(layout.list_w, cx))
+            .child(self.render_preview(layout, window, cx))
+            .child(self.render_panel(layout.panel_w, cx))
             .into_any_element()
     }
 }

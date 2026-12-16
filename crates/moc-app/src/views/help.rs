@@ -8,7 +8,7 @@ use gpui::{AnyElement, Context, FontWeight, IntoElement, SharedString, Window, d
 /// Thẻ một khả năng của Mộc.
 fn capability(ic: &'static str, title: &str, body: &str) -> impl IntoElement {
     ui::card()
-        .w(px(268.))
+        .min_w_0()
         .p(px(16.))
         .flex()
         .flex_col()
@@ -70,12 +70,14 @@ fn step(n: usize, title: &str, body: &str) -> impl IntoElement {
 fn topic(title: &str, paras: &[&str]) -> impl IntoElement {
     div()
         .flex()
-        .gap(px(32.))
+        .flex_wrap()
+        .gap_x(px(32.))
+        .gap_y(px(10.))
         .py(px(20.))
         .border_t_1()
         .border_color(t::border())
         .child(div().w(px(220.)).flex_none().font_weight(FontWeight::SEMIBOLD).child(title.to_string()))
-        .child(div().flex_1().min_w_0().max_w(px(640.)).flex().flex_col().gap(px(8.)).children(paras.iter().map(
+        .child(div().flex_1().min_w(px(300.)).max_w(px(640.)).flex().flex_col().gap(px(8.)).children(paras.iter().map(
             |p| -> AnyElement {
                 match p.strip_prefix("$ ") {
                     Some(cmd) => div()
@@ -95,7 +97,8 @@ fn topic(title: &str, paras: &[&str]) -> impl IntoElement {
 }
 
 impl MocApp {
-    pub fn render_help(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub fn render_help(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let cols = super::Layout::of(window).grid_cols(260., 12.);
         div()
             .id("help-page")
             .size_full()
@@ -110,9 +113,10 @@ impl MocApp {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_end()
                     .justify_between()
-                    .gap(px(24.))
+                    .gap(px(16.))
                     .child(
                         div()
                             .flex()
@@ -146,8 +150,8 @@ impl MocApp {
             )
             .child(
                 div()
-                    .flex()
-                    .flex_wrap()
+                    .grid()
+                    .grid_cols(cols)
                     .gap(px(12.))
                     .child(capability(
                         "pen",
@@ -178,6 +182,11 @@ impl MocApp {
                         "lock",
                         "PDF có mật khẩu",
                         "Mở bằng mật khẩu người dùng hoặc chủ sở hữu, ký mà vẫn giữ nguyên lớp bảo vệ (RC4, AES-128, AES-256).",
+                    ))
+                    .child(capability(
+                        "fit",
+                        "Xem trước rõ nét",
+                        "Ctrl + lăn chuột để thu phóng 25–400%, kéo để di chuyển; con dấu đặt chính xác ở mọi mức. Giao diện tự co giãn từ màn hình nhỏ tới 4K.",
                     ))
                     .child(capability(
                         "check",
@@ -230,6 +239,14 @@ impl MocApp {
                         &[
                             "Con dấu ghi người ký, tổ chức, thời điểm và lý do ký. Kéo để đặt vị trí; nút góc đặt nhanh vào bốn góc trang. Vị trí được nhớ theo tỉ lệ nên dùng được cho cả lô tệp khác khổ giấy.",
                             "Tắt con dấu để ký ẩn: chữ ký vẫn hợp lệ và hiện trong bảng Chữ ký của trình đọc PDF.",
+                        ],
+                    ))
+                    .child(topic(
+                        "Xem trước và thu phóng",
+                        &[
+                            "Giữ Ctrl và lăn chuột trên trang để phóng to/thu nhỏ quanh vị trí con trỏ; trên touchpad có thể chụm hai ngón. Bàn phím: Ctrl + = phóng to, Ctrl + − thu nhỏ, Ctrl + 0 về vừa khung (bấm vào trang trước để dùng phím tắt).",
+                            "Thanh dưới trang có nút −/+, mức hiện tại (bấm để về 100%) và nút vừa khung. Khi trang lớn hơn khung, lăn chuột để cuộn (Shift + lăn để cuộn ngang) hoặc kéo nền để di chuyển.",
+                            "Mức thu phóng giữ nguyên khi chuyển trang hay tài liệu. Cửa sổ hẹp thì thanh bên thu gọn thành biểu tượng — rê chuột để xem tên.",
                         ],
                     ))
                     .child(topic(

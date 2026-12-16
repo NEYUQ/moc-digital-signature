@@ -1,6 +1,5 @@
 //! Bảng tuỳ chọn ký bên phải.
 
-use super::*;
 use crate::state::{Corner, MocApp, Modal, StampPage};
 use crate::theme as t;
 use crate::ui::{self, button, icon};
@@ -8,7 +7,7 @@ use gpui::{Context, FontWeight, IntoElement, div, prelude::*, px};
 use moc_core::PdfFormat;
 
 impl MocApp {
-    pub(crate) fn render_panel(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_panel(&mut self, width: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let identity = self.current_identity().cloned();
         let pending = self.pending_count();
         let signing = self.signing;
@@ -183,7 +182,7 @@ impl MocApp {
         };
 
         div()
-            .w(px(PANEL_W))
+            .w(px(width))
             .flex_none()
             .h_full()
             .flex()

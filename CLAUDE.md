@@ -23,7 +23,7 @@ powershell -ExecutionPolicy Bypass -File scripts/package.ps1                    
 ```
 crates/moc-core/src/   asn1/ x509/ (gồm revocation.rs: OCSP/CRL) keystore/ cms/ pdf/ (ltv.rs: /DSS, crypt.rs: mã hoá) config/ detached.rs job.rs
 crates/moc-cli/src/    main.rs (clap)
-crates/moc-app/src/    state/ (logic, MocApp; update.rs = cập nhật) · views/ (giao diện; help.rs = trang Hướng dẫn) · ui/ (thành phần) · store.rs (Windows.Services.Store) · theme.rs
+crates/moc-app/src/    state/ (logic, MocApp; update.rs = cập nhật; zoom.rs = thu phóng xem trước) · views/ (giao diện; mod.rs = Layout co giãn; help.rs = trang Hướng dẫn) · ui/ (thành phần, gồm tooltip) · store.rs (Windows.Services.Store) · theme.rs
 packaging/             AppxManifest.xml (danh tính gói lấy từ Partner Center) + Assets/ (logo do scripts/make-logos.ps1 vẽ)
 crates/moc-app/assets/icons/   SVG vẽ tay; thêm icon thì đăng ký trong ui/assets.rs (macro icons!)
 crates/moc-core/tests/         test tích hợp PDF (chữ ký giả, fixture test-signer.der, PDF mã hoá tạo bằng lopdf; crl*.der cho test CRL)
@@ -37,6 +37,8 @@ scripts/verify.py              kiểm tra ngoài
 - **PDF có mật khẩu**: mọi chỗ đọc PDF dùng `inspect::load(bytes, password)`; lỗi `PasswordError::{Required, Incorrect, Restricted}` để giao diện hỏi lại. Mọi lần nối dùng `serialize::Update` + `Writer::obj/obj_bytes/seal` (tự mã hoá). Mật khẩu không lưu xuống đĩa (`Doc::password` chỉ trong bộ nhớ); gửi cho tiến trình vẽ trang qua stdin.
 - **Cập nhật qua Store** (`store.rs`, `state/update.rs`): chỉ phát hành trên Store nên **không tự tải bộ cài** (vi phạm chính sách Store). Bản bắt buộc đặt ở Partner Center → `StorePackageUpdate::Mandatory` → chặn *bắt đầu* ký (`start_sign`), không cắt lô đang chạy; vẫn xem được mọi trang. Cờ nhớ trong `Settings::update_required_for` theo phiên bản app (mất mạng vẫn chặn). Không có danh tính gói (`cargo run`) → không kiểm tra. Thử giao diện: `MOC_FAKE_UPDATE=mandatory|optional` (không ghi cài đặt).
 - **Đóng gói MSIX**: `scripts/package.ps1` build với `+crt-static` vào `target\msix-build` (không phụ thuộc VC++ Redist). Mỗi lần nộp phải tăng `version` ở `Cargo.toml`; số thứ tư luôn 0.
+- **Xem trước PDF** (`views/sign/preview.rs`, `state/zoom.rs`): `Zoom::Fit` (mặc định, co theo cửa sổ) hoặc `Zoom::Ratio` (1.0 = 100% = 96/72 px/pt). Ctrl + lăn/chụm ngón giữ điểm dưới con trỏ qua `ZoomAnchor` → `apply_zoom_anchor` trong lúc vẽ. Handler Ctrl + lăn phải nằm ở phần tử **con** của khung `overflow_scroll` (con chạy trước, `stop_propagation` chặn cuộn); khung cuộn cần `items_start()` — để `stretch` thì nội dung bị ép bằng khung, mất phần tràn để cuộn. Phím tắt Ctrl + = / − / 0 cần focus: vùng xem trước giữ `preview_focus`. Ảnh trang dựng lại theo bậc `preview_tier` (bề rộng × DPI, 1100–4800 px).
+- **Bố cục co giãn** (`views::Layout::for_width`): bề rộng thanh bên/danh sách/bảng tuỳ chọn theo bề rộng cửa sổ (< 1180 px: thanh bên chỉ biểu tượng + tooltip). Cửa sổ tối thiểu `MIN_WINDOW_W × MIN_WINDOW_H` (900 × 600, `main.rs`); test `preview_keeps_room_at_every_width` giữ ≥ 320 px cho trang PDF. Chiều cao vùng xem trước trừ `TOPBAR_H`, `BANNER_H` (khi dải cập nhật hiện) và thanh trang — đổi các khối này thì sửa hằng số tương ứng.
 - **Trang Hướng dẫn** (`views/help.rs`): thêm/đổi tính năng thì cập nhật cả thẻ "Mộc làm được gì" và phần chi tiết, cùng README.
 
 ## Quy tắc khi làm việc
@@ -64,6 +66,8 @@ scripts/verify.py              kiểm tra ngoài
 | lopdf tính sai khoá khi mở bằng mật khẩu chủ sở hữu (R2–R4); RC4 không báo lỗi mà ra rác | Khôi phục mật khẩu người dùng từ mật khẩu chủ sở hữu (PDF Thuật toán 7) rồi `decrypt_raw` |
 | lopdf giải mã cả `/Contents` của chữ ký → AES báo lỗi đệm | Bỏ `/Contents` của từ điển có `/ByteRange` trước khi giải mã |
 | Đối tượng mới trong PDF mã hoá | `Writer::obj/obj_bytes` tự mã hoá (`pdf/crypt.rs`); `/Contents` chữ ký KHÔNG mã hoá; trailer phải có `/Encrypt` + `/ID` |
+| Thử app bằng computer-use: lăn chuột kèm `ctrl` không tới app (GPUI đọc phím bằng `GetKeyState`, báo `ctrl=false`) | Kiểm Ctrl + lăn bằng tay; tự động thì dùng nút +/− hoặc phím Ctrl + = |
+| Python ghi tệp trên Windows đổi `\n` thành CRLF | Mở với `newline=""` khi đọc/ghi mã nguồn |
 | Test PDF mã hoá | Fixture tạo bằng lopdf trong `tests/pdf_sign.rs`; `MOC_TEST_OUT=<thư mục>` để xuất tệp cho Poppler xem |
 
 ## Môi trường đã biết (máy của người dùng)

@@ -32,9 +32,12 @@ fn toggle_row(
 }
 
 fn section(title: &str, desc: &str, body: impl IntoElement) -> impl IntoElement {
+    // Hẹp quá thì phần nội dung xuống dòng dưới tiêu đề.
     div()
         .flex()
-        .gap(px(32.))
+        .flex_wrap()
+        .gap_x(px(32.))
+        .gap_y(px(14.))
         .py(px(24.))
         .border_b_1()
         .border_color(t::border())
@@ -48,7 +51,7 @@ fn section(title: &str, desc: &str, body: impl IntoElement) -> impl IntoElement 
                 .child(div().font_weight(FontWeight::SEMIBOLD).child(title.to_string()))
                 .child(div().text_size(px(12.5)).text_color(t::ink3()).child(desc.to_string())),
         )
-        .child(div().flex_1().min_w_0().max_w(px(560.)).child(body))
+        .child(div().flex_1().min_w(px(300.)).max_w(px(560.)).child(body))
 }
 
 impl MocApp {
