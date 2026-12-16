@@ -1,0 +1,33 @@
+[workspace]
+resolver = "3"
+members = ["crates/moc-core", "crates/moc-cli", "crates/moc-app"]
+default-members = ["crates/moc-app"]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+authors = ["Mộc contributors"]
+keywords = ["digital-signature", "pades", "pkcs11", "usb-token", "vietnam"]
+categories = ["cryptography", "gui"]
+
+[workspace.dependencies]
+moc-core = { path = "crates/moc-core", version = "0.2.0" }
+anyhow = "1"
+chrono = { version = "0.4", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+unused_qualifications = "warn"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true

@@ -1,0 +1,65 @@
+//! Ký số PDF (PAdES).
+
+mod appearance;
+mod font;
+mod inspect;
+#[cfg(windows)]
+pub mod preview;
+mod serialize;
+mod sign;
+
+pub use inspect::{PageGeom, PdfInfo, inspect};
+pub use sign::{SignedPdf, sign_pdf};
+
+use chrono::{DateTime, Local};
+use serde::{Deserialize, Serialize};
+
+/// Vị trí con dấu theo tỉ lệ trên trang đang hiển thị (0..1, gốc ở góc
+/// trên-trái như trên màn hình) — ứng dụng không cần biết toạ độ PDF.
+#[derive(Clone, Copy, Debug)]
+pub struct StampPlacement {
+    pub page: usize,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct PdfSignOptions {
+    pub reason: String,
+    pub location: String,
+    pub contact: String,
+    /// None = chữ ký ẩn (không có con dấu hiển thị).
+    pub stamp: Option<StampPlacement>,
+    pub time: DateTime<Local>,
+    /// Máy chủ dấu thời gian RFC 3161; None = không đóng dấu thời gian.
+    pub tsa_url: Option<String>,
+    pub format: PdfFormat,
+}
+
+/// Kiểu chữ ký nhúng trong PDF (khoá /SubFilter).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PdfFormat {
+    /// PAdES chuẩn châu Âu/ETSI — khuyến nghị.
+    #[default]
+    Pades,
+    /// adbe.pkcs7.detached — tương thích phần mềm kiểm tra đời cũ
+    /// (một số cổng dịch vụ công, công cụ ký của VGCA trước đây).
+    Pkcs7,
+}
+
+impl PdfFormat {
+    pub fn sub_filter(&self) -> &'static str {
+        match self {
+            PdfFormat::Pades => "ETSI.CAdES.detached",
+            PdfFormat::Pkcs7 => "adbe.pkcs7.detached",
+        }
+    }
+    pub fn label(&self) -> &'static str {
+        match self {
+            PdfFormat::Pades => "PAdES",
+            PdfFormat::Pkcs7 => "PKCS#7 tương thích",
+        }
+    }
+}

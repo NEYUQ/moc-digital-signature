@@ -1,0 +1,29 @@
+//! # moc-core
+//!
+//! Lõi ký số của Mộc, không phụ thuộc giao diện.
+//!
+//! | Module      | Trách nhiệm |
+//! |-------------|-------------|
+//! | [`asn1`]    | Mã hoá / giải mã DER |
+//! | [`x509`]    | Đọc chứng thư, nhận diện CA Việt Nam |
+//! | [`keystore`]| Nguồn khoá: kho Windows, PKCS#11 (USB Token), PFX |
+//! | [`cms`]     | CMS/CAdES, dấu thời gian RFC 3161 |
+//! | [`pdf`]     | PAdES: incremental update, con dấu tiếng Việt, xem trước |
+//! | [`config`]  | Cài đặt và lịch sử |
+//!
+//! Luồng ký: [`keystore::discover`] → [`keystore::open`] → [`sign_file`].
+
+pub mod asn1;
+pub mod cms;
+pub mod config;
+pub mod detached;
+mod job;
+pub mod keystore;
+pub mod pdf;
+pub mod x509;
+
+pub use config::{HistoryEntry, Settings};
+pub use job::{SignOutcome, is_pdf, output_path, sign_file};
+pub use keystore::{Identity, KeySource, RawSigner, SourceKind};
+pub use pdf::{PdfFormat, PdfInfo, PdfSignOptions, StampPlacement};
+pub use x509::{CertInfo, KeyAlgorithm, Vendor};

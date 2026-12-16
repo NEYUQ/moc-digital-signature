@@ -1,0 +1,22 @@
+[package]
+name = "moc-cli"
+description = "Ký số tài liệu từ dòng lệnh (PAdES, CAdES, USB Token, PFX)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "moc-cli"
+path = "src/main.rs"
+
+[dependencies]
+moc-core.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+clap = { version = "4", features = ["derive"] }
+rpassword = "7"
+
+[lints]
+workspace = true

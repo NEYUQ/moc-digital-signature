@@ -1,0 +1,40 @@
+[package]
+name = "moc-core"
+description = "Lõi ký số: CMS/CAdES, PAdES, kho chứng thư Windows, PKCS#11 (USB token), tệp PFX."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+thiserror = "2"
+sha2 = "0.10"
+sha1 = "0.10"
+lopdf = { version = "0.38", default-features = false }
+cryptoki = "0.10"
+libloading = "0.8"
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ureq = "2"
+ttf-parser = "0.25"
+subsetter = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Security_Cryptography",
+  "Win32_System_WinRT",
+  "Win32_System_Com",
+  "Data_Pdf",
+  "Foundation",
+  "Storage",
+  "Storage_Streams",
+] }
+
+[lints]
+workspace = true

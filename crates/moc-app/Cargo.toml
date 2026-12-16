@@ -1,0 +1,23 @@
+[package]
+name = "moc-app"
+description = "Mộc — ứng dụng ký số tài liệu."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "moc"
+path = "src/main.rs"
+
+[dependencies]
+moc-core.workspace = true
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["font-kit"] }
+anyhow.workspace = true
+unicode-segmentation = "1"
+chrono.workspace = true
+
+[lints]
+workspace = true
