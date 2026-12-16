@@ -7,6 +7,7 @@ mod modal;
 mod settings;
 mod sidebar;
 mod sign;
+mod stamp_style;
 mod titlebar;
 mod toasts;
 mod update;

@@ -2,11 +2,13 @@
 
 use super::{load, save};
 use crate::keystore::{Identity, KeySource, SourceKind};
-use crate::pdf::PdfFormat;
+use crate::pdf::{PdfFormat, StampImage, StampStyle};
 use crate::x509::{CertInfo, Vendor};
+use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// Tệp PFX đã thêm. Lưu sẵn chứng thư (phần công khai) để hiện trong danh
 /// sách mà không cần mật khẩu; mật khẩu chỉ hỏi khi ký và không được lưu.
@@ -40,6 +42,49 @@ impl PfxEntry {
     }
 }
 
+/// Loại ảnh trên con dấu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StampImageKind {
+    /// Chữ ký tay.
+    Signature,
+    /// Con dấu tổ chức.
+    Seal,
+}
+
+impl StampImageKind {
+    fn file_tag(&self) -> &'static str {
+        match self {
+            StampImageKind::Signature => "chu-ky",
+            StampImageKind::Seal => "con-dau",
+        }
+    }
+}
+
+/// Ảnh chữ ký tay / con dấu gắn với một chứng thư (đường dẫn bản đã xử lý
+/// trong thư mục cấu hình).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StampImageFiles {
+    pub signature: Option<PathBuf>,
+    pub seal: Option<PathBuf>,
+}
+
+impl StampImageFiles {
+    pub fn get(&self, kind: StampImageKind) -> Option<&PathBuf> {
+        match kind {
+            StampImageKind::Signature => self.signature.as_ref(),
+            StampImageKind::Seal => self.seal.as_ref(),
+        }
+    }
+
+    fn slot(&mut self, kind: StampImageKind) -> &mut Option<PathBuf> {
+        match kind {
+            StampImageKind::Signature => &mut self.signature,
+            StampImageKind::Seal => &mut self.seal,
+        }
+    }
+}
+
 /// Máy chủ dấu thời gian người dùng tự thêm (ngoài danh sách gợi ý).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TsaEntry {
@@ -54,6 +99,8 @@ pub struct Settings {
     pub auto_detect_pkcs11: bool,
     pub pfx_files: Vec<PfxEntry>,
     pub reason: String,
+    /// Lý do tự gõ gần đây (mới nhất trước), gợi ý trong ô Lý do ký.
+    pub recent_reasons: Vec<String>,
     pub location: String,
     pub contact: String,
     pub output_suffix: String,
@@ -82,6 +129,10 @@ pub struct Settings {
     /// lại để vẫn chặn ký khi mở app lúc mất mạng; xoá khi Store báo hết bản
     /// bắt buộc (hoặc app đã lên phiên bản khác).
     pub update_required_for: Option<String>,
+    /// Kiểu con dấu, các dòng thông tin, kích thước.
+    pub stamp_style: StampStyle,
+    /// Ảnh chữ ký tay / con dấu theo thumbprint chứng thư.
+    pub stamp_images: BTreeMap<String, StampImageFiles>,
 }
 
 impl Default for Settings {
@@ -91,6 +142,7 @@ impl Default for Settings {
             auto_detect_pkcs11: true,
             pfx_files: Vec::new(),
             reason: "Phê duyệt tài liệu".into(),
+            recent_reasons: Vec::new(),
             location: String::new(),
             contact: String::new(),
             output_suffix: "_signed".into(),
@@ -106,11 +158,54 @@ impl Default for Settings {
             pdf_format: PdfFormat::default(),
             preferred_source: BTreeMap::new(),
             update_required_for: None,
+            stamp_style: StampStyle::default(),
+            stamp_images: BTreeMap::new(),
         }
     }
 }
 
 impl Settings {
+    /// Đọc, xử lý (bỏ nền trắng, cắt lề, thu nhỏ) và lưu ảnh cho chứng thư
+    /// `thumbprint` vào thư mục cấu hình. Không ghi cài đặt — gọi `save()` sau.
+    pub fn import_stamp_image(
+        &mut self,
+        thumbprint: &str,
+        kind: StampImageKind,
+        src: &Path,
+    ) -> Result<Arc<StampImage>> {
+        let img = Arc::new(StampImage::load(src)?);
+        self.store_stamp_image(thumbprint, kind, &img)?;
+        Ok(img)
+    }
+
+    /// Lưu ảnh đã xử lý (vd. đọc ở luồng nền bằng `StampImage::load`) cho chứng thư.
+    pub fn store_stamp_image(&mut self, thumbprint: &str, kind: StampImageKind, img: &StampImage) -> Result<()> {
+        let dir = super::dir().join("stamps");
+        std::fs::create_dir_all(&dir).with_context(|| format!("không tạo được {}", dir.display()))?;
+        let dest = dir.join(format!("{}-{}.png", thumbprint.to_lowercase(), kind.file_tag()));
+        std::fs::write(&dest, img.to_png()?).with_context(|| format!("không ghi được {}", dest.display()))?;
+        *self.stamp_images.entry(thumbprint.to_string()).or_default().slot(kind) = Some(dest);
+        Ok(())
+    }
+
+    /// Bỏ ảnh đã gắn (xoá cả tệp đã lưu).
+    pub fn remove_stamp_image(&mut self, thumbprint: &str, kind: StampImageKind) {
+        if let Some(files) = self.stamp_images.get_mut(thumbprint) {
+            if let Some(p) = files.slot(kind).take() {
+                let _ = std::fs::remove_file(p);
+            }
+            if files.signature.is_none() && files.seal.is_none() {
+                self.stamp_images.remove(thumbprint);
+            }
+        }
+    }
+
+    /// Ảnh đã gắn cho chứng thư; tệp mất hoặc hỏng thì coi như chưa có.
+    pub fn stamp_image(&self, thumbprint: &str, kind: StampImageKind) -> Option<Arc<StampImage>> {
+        let p = self.stamp_images.get(thumbprint)?.get(kind)?;
+        StampImage::load(p).ok().map(Arc::new)
+    }
+
     /// Máy chủ dấu thời gian mặc định, nếu bật.
     pub fn tsa(&self) -> Option<&str> {
         let url = self.tsa_url.trim();

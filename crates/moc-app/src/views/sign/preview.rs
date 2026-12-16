@@ -1,6 +1,6 @@
 //! Xem trước trang (thu phóng, cuộn, kéo để di chuyển) và con dấu kéo thả được.
 
-use crate::state::{Drag, MocApp, PREVIEW_PAD, Pan, StampPage, Zoom, preview_tier, wheel_factor};
+use crate::state::{Drag, MocApp, PREVIEW_PAD, Pan, Resize, StampPage, Zoom, preview_tier, wheel_factor};
 use crate::theme as t;
 use crate::ui::{self, button, icon, icon_button};
 use crate::views::{BANNER_H, Layout, TOPBAR_H};
@@ -333,7 +333,15 @@ impl MocApp {
             MouseButton::Left,
             cx.listener(|this, _: &MouseDownEvent, window, cx| this.preview_focus.focus(window, cx)),
         )
-        .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
+        .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
+            if this.resize.is_some() {
+                if e.pressed_button == Some(MouseButton::Left) {
+                    this.resize_stamp_to(e.position, scale, cx);
+                } else {
+                    this.finish_resize(cx);
+                }
+                return;
+            }
             if this.pan.is_some() {
                 if e.pressed_button == Some(MouseButton::Left) {
                     this.pan_to(e.position, cx);
@@ -360,6 +368,7 @@ impl MocApp {
             cx.listener(|this, _, _, cx| {
                 this.drag = None;
                 this.pan = None;
+                this.finish_resize(cx);
                 cx.notify();
             }),
         )
@@ -368,7 +377,7 @@ impl MocApp {
         .child(nav)
     }
 
-    /// Con dấu xem trước — mô phỏng đúng bố cục sẽ được vẽ vào PDF.
+    /// Con dấu xem trước — cùng bố cục (`moc_core::pdf::stamp`) với hình vẽ trong PDF.
     pub(crate) fn render_stamp_overlay(
         &mut self,
         bw: f32,
@@ -376,55 +385,38 @@ impl MocApp {
         scale: f32,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        self.sync_stamp_assets();
         let (fw, fh) = self.stamp_frac();
         let (x, y) = self.stamp_pos;
-        let dragging = self.drag.is_some();
-        let id = self.current_identity().cloned();
-        let name = id.as_ref().map(|i| i.cert.subject_cn.clone()).unwrap_or_else(|| "Chưa chọn chứng thư".into());
-        let org = id
-            .as_ref()
-            .and_then(|i| i.cert.subject_o.clone())
-            .filter(|o| Some(o) != id.as_ref().map(|i| &i.cert.subject_cn));
-        let reason = self.reason.read(cx).text();
-        let now = chrono::Local::now().format("%d/%m/%Y %H:%M:%S").to_string();
+        let active = self.drag.is_some() || self.resize.is_some();
+        let (w_px, h_px) = (fw * bw, fh * bh);
+        let (vw, vh) = (w_px / scale, h_px / scale);
 
-        let mut lines: Vec<(&str, String, bool)> = vec![("Ký bởi: ", name, true)];
-        if let Some(o) = org {
-            lines.push(("Tổ chức: ", o, false));
-        }
-        lines.push(("Ngày ký: ", now, false));
-        if !reason.trim().is_empty() {
-            lines.push(("Lý do: ", reason, false));
-        }
-        // Cùng công thức cỡ chữ với lõi PDF.
-        let pad_pt = 6.0f32.min(crate::state::STAMP_W_PT * 0.06);
-        let size_pt = ((crate::state::STAMP_H_PT - 2. * pad_pt) / (lines.len() as f32 * 1.32)).clamp(4., 11.);
-        let fs = size_pt * scale;
+        let paint = self.stamp_paint(vw, vh, scale, cx);
+        let frame = paint.frame;
+        let size_pt = self.settings.stamp_style.size();
 
         div()
             .id("stamp")
+            .group("stamp")
             .absolute()
             .left(px(x * bw))
             .top(px(y * bh))
-            .w(px(fw * bw))
-            .h(px(fh * bh))
-            .cursor(if dragging { CursorStyle::ClosedHand } else { CursorStyle::OpenHand })
-            .bg(gpui::rgb(0xFDFBF7))
-            .border_1()
-            .border_color(if dragging { t::seal() } else { gpui::rgb(0xCCC4B8) })
-            .when(!dragging, |d| d.hover(|s| s.border_color(t::seal())))
+            .w(px(w_px))
+            .h(px(h_px))
+            .cursor(if self.drag.is_some() { CursorStyle::ClosedHand } else { CursorStyle::OpenHand })
+            .when(frame, |d| d.bg(gpui::rgb(0xFDFBF7)).border_1().border_color(gpui::rgb(0xCCC4B8)))
+            // Kiểu có ảnh: nền trong suốt, viền chấm mờ để thấy vùng con dấu.
+            .when(!frame, |d| d.border_1().border_dashed().border_color(t::seal_ring()))
+            .when(active, |d| d.border_color(t::seal()))
+            .hover(|s| s.border_color(t::seal()))
             .shadow(vec![gpui::BoxShadow {
-                color: if dragging { t::seal_ring().into() } else { gpui::hsla(0., 0., 0., 0.0) },
+                color: if active { t::seal_ring().into() } else { gpui::hsla(0., 0., 0., 0.0) },
                 offset: gpui::point(px(0.), px(0.)),
                 blur_radius: px(0.),
                 spread_radius: px(3.),
                 inset: false,
             }])
-            .flex()
-            .items_center()
-            .gap(px(6. * scale))
-            .px(px(pad_pt * scale))
-            .overflow_hidden()
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, _, cx| {
@@ -433,29 +425,33 @@ impl MocApp {
                     cx.notify();
                 }),
             )
+            .children(paint.parts)
+            // Tay nắm đổi cỡ ở góc dưới-phải.
             .child(
                 div()
-                    .w(px(2.2 * scale))
-                    .h(px((crate::state::STAMP_H_PT - 2. * pad_pt) * scale))
-                    .flex_none()
-                    .bg(t::seal()),
+                    .id("stamp-resize")
+                    .absolute()
+                    .right(px(-1.))
+                    .bottom(px(-1.))
+                    .size(px(11.))
+                    .rounded(px(2.))
+                    .bg(t::surface())
+                    .border_1()
+                    .border_color(t::seal())
+                    .cursor(CursorStyle::ResizeUpLeftDownRight)
+                    // Mờ hẳn thay vì `invisible()`: phần tử ẩn không có hitbox nên không bắt được cú nhấn.
+                    .opacity(0.)
+                    .group_hover("stamp", |s| s.opacity(1.))
+                    .when(active, |d| d.opacity(1.))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                            this.resize = Some(Resize { start_mouse: e.position, start_size: size_pt });
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    )
+                    .tooltip(ui::tooltip("Kéo để đổi cỡ con dấu")),
             )
-            .child(div().flex_1().min_w_0().flex().flex_col().text_size(px(fs)).line_height(px(fs * 1.32)).children(
-                lines.into_iter().map(|(label, value, bold)| {
-                    div()
-                        .flex()
-                        .whitespace_nowrap()
-                        .overflow_hidden()
-                        .child(div().flex_none().text_color(gpui::rgb(0x6B665E)).child(label))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_color(t::ink())
-                                .when(bold, |d| d.font_weight(FontWeight::BOLD))
-                                .child(value),
-                        )
-                }),
-            ))
     }
 }

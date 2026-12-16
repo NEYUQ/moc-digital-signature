@@ -5,11 +5,6 @@ use moc_core::{PasswordError, PdfInfo};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-/// Kích thước con dấu mặc định (pt).
-pub const STAMP_W_PT: f32 = 200.0;
-
-pub const STAMP_H_PT: f32 = 62.0;
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Sign,
@@ -100,6 +95,8 @@ pub enum SecretPurpose {
 
 pub enum Modal {
     PickCert,
+    /// Mẫu con dấu: kiểu, ảnh, dòng thông tin, nhãn, cách ghi ngày.
+    StampStyle,
     /// Có bản cập nhật bắt buộc: chưa cập nhật thì không ký được.
     UpdateRequired,
     Secret {
@@ -107,6 +104,20 @@ pub enum Modal {
         error: Option<String>,
     },
 }
+
+/// Menu thả xuống đang mở (chỉ một menu một lúc).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Menu {
+    Reason,
+    Lang,
+    Date,
+}
+
+/// Lý do ký gợi ý sẵn.
+pub const REASON_PRESETS: [&str; 5] = ["Phê duyệt tài liệu", "Đồng ý", "Xác nhận", "Tác giả", "Đã xem xét"];
+
+/// Số lý do tự gõ được nhớ.
+pub const RECENT_REASONS_MAX: usize = 5;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum ToastKind {
@@ -125,12 +136,4 @@ pub struct Toast {
 pub struct Drag {
     pub start_mouse: Point<Pixels>,
     pub start: (f32, f32),
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Corner {
-    TopLeft,
-    TopRight,
-    BottomLeft,
-    BottomRight,
 }

@@ -2,11 +2,12 @@
 //! gốc giữ nguyên từng byte, chữ ký và đối tượng mới được nối vào cuối tệp.
 //! Nhờ vậy các chữ ký có sẵn vẫn hợp lệ — ký nối tiếp nhiều người được.
 
-use super::appearance::{StampText, placement_rect, stamp_content};
+use super::appearance::{placement_rect, stamp_content};
 use super::font::{FontFace, FontUse};
 use super::inspect::{PasswordError, count_signatures, load, page_geom};
 use super::ltv::{self, LtvReport};
 use super::serialize::{Update, fmt_num, header_offset, pdf_date, text_string};
+use super::stamp::{StampInfo, stamp_lines};
 use super::{PdfFormat, PdfSignOptions};
 use crate::cms::{self, CmsParams};
 use crate::keystore::{Identity, RawSigner};
@@ -70,7 +71,17 @@ pub fn sign_pdf(
     // ---- con dấu hiển thị
     let mut rect = [0.0f32; 4];
     let mut ap_id = None;
-    if let Some(p) = opts.stamp {
+    if let Some(mut p) = opts.stamp {
+        if p.w <= 0. || p.h <= 0. {
+            // Chưa có kích thước: dùng kích thước của mẫu, đặt ở góc dưới-phải.
+            let (pw, ph) =
+                if geom.rotate % 180 == 90 { (geom.height(), geom.width()) } else { (geom.width(), geom.height()) };
+            let (sw, sh) = opts.appearance.style.size();
+            p.w = (sw / pw).min(0.9);
+            p.h = (sh / ph).min(0.5);
+            p.x = 1. - p.w - 0.06;
+            p.y = 1. - p.h - 0.05;
+        }
         let (r, rot) = placement_rect(&geom, &p);
         rect = r;
         let (rw, rh) = (r[2] - r[0], r[3] - r[1]);
@@ -82,13 +93,11 @@ pub fn sign_pdf(
         boldf.validate()?;
         let mut f1 = FontUse::new(&regular);
         let mut f2 = FontUse::new(&boldf);
-        let text = StampText {
-            name: identity.cert.subject_cn.clone(),
-            org: identity.cert.subject_o.clone().filter(|o| *o != identity.cert.subject_cn),
-            time: opts.time.format("%d/%m/%Y %H:%M:%S").to_string(),
-            reason: Some(opts.reason.clone()).filter(|r| !r.trim().is_empty()),
-        };
-        let mut content = stamp_content(&text, vw, vh, &mut f1, &mut f2);
+        let ap = &opts.appearance;
+        let info = StampInfo::new(&identity.cert, opts.time, &opts.reason, &opts.location);
+        let lines = stamp_lines(&ap.style, &info);
+        let boxes = ap.boxes(lines.len(), vw, vh);
+        let mut content = stamp_content(&lines, &boxes, vw, vh, &mut f1, &mut f2);
         // Matrix đưa hình vẽ (vw × vh) về khung chưa xoay (rw × rh).
         let matrix = match rot {
             90 => format!("0 1 -1 0 {} 0", fmt_num(rw)),
@@ -120,10 +129,26 @@ pub fn sign_pdf(
         for (id, b) in objs {
             w.obj_bytes(id, &b)?;
         }
+        // Ảnh chữ ký tay / con dấu (chỉ những ảnh bố cục thực sự dùng).
+        let mut xobjects = String::new();
+        for (img, used, name) in
+            [(&ap.signature, boxes.signature.is_some(), "ImS"), (&ap.seal, boxes.seal.is_some(), "ImC")]
+        {
+            let Some(img) = img.as_ref().filter(|_| used) else { continue };
+            let img_id = w.alloc();
+            let mask_id = img.has_alpha().then(|| w.alloc());
+            let (body, mask) = img.pdf_objects(mask_id);
+            w.obj_bytes(img_id, &body)?;
+            if let (Some(id), Some(m)) = (mask_id, mask) {
+                w.obj_bytes(id, &m)?;
+            }
+            xobjects.push_str(&format!(" /{name} {img_id} 0 R"));
+        }
+        let xobjects = if xobjects.is_empty() { String::new() } else { format!(" /XObject <<{xobjects} >>") };
         let id = w.alloc();
         let body = format!(
             "<< /Type /XObject /Subtype /Form /BBox [0 0 {} {}] /Matrix [{matrix}] \
-             /Resources << /Font << /F1 {f1_id} 0 R /F2 {f2_id} 0 R >> >> /Length {} >>\nstream\n{content}\nendstream",
+             /Resources << /Font << /F1 {f1_id} 0 R /F2 {f2_id} 0 R >>{xobjects} >> /Length {} >>\nstream\n{content}\nendstream",
             fmt_num(rw),
             fmt_num(rh),
             content.len()

@@ -4,6 +4,7 @@ mod doc_list;
 mod dropzone;
 mod panel;
 mod preview;
+mod stamp_view;
 
 use crate::state::MocApp;
 use gpui::{AnyElement, Context, ExternalPaths, IntoElement, Window, div, prelude::*};

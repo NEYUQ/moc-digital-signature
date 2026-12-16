@@ -156,7 +156,7 @@ impl MocApp {
                     .child(capability(
                         "pen",
                         "Ký PDF chuẩn PAdES",
-                        "Mức B-B, B-T (có dấu thời gian) và B-LT (kiểm tra dài hạn). Con dấu tiếng Việt kéo thả trên trang; ký nối tiếp nhiều người mà chữ ký trước vẫn hợp lệ.",
+                        "Mức B-B, B-T (có dấu thời gian) và B-LT (kiểm tra dài hạn). Con dấu tiếng Việt kèm ảnh chữ ký tay và con dấu đỏ, kéo thả và kéo giãn trên trang; ký nối tiếp nhiều người mà chữ ký trước vẫn hợp lệ.",
                     ))
                     .child(capability(
                         "file",
@@ -237,7 +237,10 @@ impl MocApp {
                     .child(topic(
                         "Con dấu và chữ ký ẩn",
                         &[
-                            "Con dấu ghi người ký, tổ chức, thời điểm và lý do ký. Kéo để đặt vị trí; nút góc đặt nhanh vào bốn góc trang. Vị trí được nhớ theo tỉ lệ nên dùng được cho cả lô tệp khác khổ giấy.",
+                            "Con dấu ghi người ký, tổ chức, thời điểm và lý do ký. Kéo trên trang để đặt vị trí (mặc định ở góc dưới-phải). Vị trí được nhớ theo tỉ lệ nên dùng được cho cả lô tệp khác khổ giấy.",
+                            "Bốn kiểu: Chỉ chữ, Chữ ký tay (ảnh chữ ký + thông tin), Chữ ký + con dấu (con dấu đỏ trùm khoảng 1/3 chữ ký về bên trái, như thể thức của cơ quan, tổ chức) và Chỉ ảnh. Ảnh PNG/JPEG gắn riêng cho từng chứng thư; ảnh nền trắng tự bỏ nền.",
+                            "Kéo ô vuông ở góc dưới-phải con dấu để đổi cỡ. Bấm \"Sửa mẫu\" (hoặc vào Cài đặt → Mẫu con dấu) để chọn kiểu, gắn ảnh, chọn dòng thông tin (chức vụ, mã số, email, số serial…), nhãn tiếng Việt/English/song ngữ và cách ghi ngày; \"Cỡ mặc định\" trả về cỡ của kiểu.",
+                            "Lý do ký: gõ tự do hoặc bấm mũi tên để chọn lý do có sẵn; lý do tự gõ được nhớ lại cho lần sau.",
                             "Tắt con dấu để ký ẩn: chữ ký vẫn hợp lệ và hiện trong bảng Chữ ký của trình đọc PDF.",
                         ],
                     ))

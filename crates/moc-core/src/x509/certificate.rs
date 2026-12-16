@@ -38,6 +38,9 @@ pub struct CertInfo {
     /// MST / CCCD / CMND nếu CA ghi trong trường UID (thói quen của CA Việt Nam).
     pub subject_id: Option<String>,
     pub subject_email: Option<String>,
+    /// Chức vụ (trường Title) nếu CA có ghi.
+    #[serde(default)]
+    pub subject_title: Option<String>,
     pub issuer_cn: String,
     pub serial_hex: String,
     pub not_before: DateTime<Utc>,
@@ -70,6 +73,7 @@ impl CertInfo {
             der: der_bytes.to_vec(),
             subject_o: pick(&subject, OID_O),
             subject_email: pick(&subject, OID_EMAIL),
+            subject_title: pick(&subject, OID_TITLE),
             subject_id,
             subject_cn,
             vendor: Vendor::detect(&issuer_all),
@@ -97,6 +101,8 @@ impl CertInfo {
 pub const OID_CN: &str = "2.5.4.3";
 
 pub const OID_O: &str = "2.5.4.10";
+
+pub const OID_TITLE: &str = "2.5.4.12";
 
 pub const OID_SERIAL_NUMBER: &str = "2.5.4.5";
 

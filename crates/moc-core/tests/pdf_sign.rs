@@ -25,6 +25,7 @@ fn options(stamp: bool) -> PdfSignOptions {
         location: "Hà Nội".into(),
         contact: String::new(),
         stamp: stamp.then_some(StampPlacement { page: 0, x: 0.5, y: 0.8, w: 0.4, h: 0.1 }),
+        appearance: Default::default(),
         time: chrono::Local::now(),
         tsa_url: None,
         format: PdfFormat::Pades,
@@ -97,6 +98,88 @@ fn signs_twice_incrementally() {
     let twice = sign(&once);
     assert!(twice.starts_with(&once));
     assert_eq!(moc_core::pdf::inspect(&twice).unwrap().signature_count, 2);
+}
+
+// ------------------------------------------------------------ con dấu có ảnh
+
+/// Ảnh chữ ký giả (nét xanh đậm trên nền trắng) và con dấu giả (vòng đỏ).
+fn stamp_images() -> (moc_core::StampImage, moc_core::StampImage) {
+    use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
+    let png = |img: RgbImage| {
+        let mut c = std::io::Cursor::new(Vec::new());
+        DynamicImage::ImageRgb8(img).write_to(&mut c, ImageFormat::Png).unwrap();
+        c.into_inner()
+    };
+    let mut sig = RgbImage::from_pixel(300, 120, Rgb([255, 255, 255]));
+    for x in 20..280u32 {
+        let y = 60. + 30. * ((x as f32) / 25.).sin();
+        for dy in 0..5 {
+            sig.put_pixel(x, (y as u32 + dy).min(119), Rgb([20, 30, 110]));
+        }
+    }
+    let mut seal = RgbImage::from_pixel(200, 200, Rgb([255, 255, 255]));
+    for (x, y, p) in seal.enumerate_pixels_mut() {
+        let d = ((x as f32 - 100.).powi(2) + (y as f32 - 100.).powi(2)).sqrt();
+        if (80. ..92.).contains(&d) || (55. ..60.).contains(&d) {
+            *p = Rgb([200, 30, 30]);
+        }
+    }
+    (moc_core::StampImage::from_bytes(&png(sig)).unwrap(), moc_core::StampImage::from_bytes(&png(seal)).unwrap())
+}
+
+fn image_options(layout: moc_core::StampLayout) -> PdfSignOptions {
+    let (sig, seal) = stamp_images();
+    let mut o = options(true);
+    o.stamp = Some(StampPlacement { page: 0, x: 0.45, y: 0.8, w: 0.47, h: 0.1 });
+    o.appearance = moc_core::StampAppearance {
+        style: moc_core::StampStyle { layout, ..Default::default() },
+        signature: Some(std::sync::Arc::new(sig)),
+        seal: Some(std::sync::Arc::new(seal)),
+    };
+    o
+}
+
+/// Tên các ảnh trong /Resources của hình con dấu.
+fn appearance_images(pdf: &[u8]) -> Vec<String> {
+    let doc = lopdf::Document::load_mem(pdf).unwrap();
+    let mut names = Vec::new();
+    for obj in doc.objects.values() {
+        let Ok(st) = obj.as_stream() else { continue };
+        if st.dict.get(b"Subtype").and_then(|s| s.as_name()).ok() != Some(b"Form".as_slice()) {
+            continue;
+        }
+        let Ok(res) = st.dict.get(b"Resources").and_then(|r| r.as_dict()) else { continue };
+        if let Ok(x) = res.get(b"XObject").and_then(|x| x.as_dict()) {
+            for (k, v) in x.iter() {
+                let img = doc.get_object(v.as_reference().unwrap()).unwrap().as_stream().unwrap();
+                assert_eq!(img.dict.get(b"Subtype").unwrap().as_name().unwrap(), b"Image");
+                assert!(img.dict.get(b"SMask").is_ok(), "ảnh phải có mặt nạ trong suốt");
+                names.push(String::from_utf8_lossy(k).into_owned());
+            }
+        }
+    }
+    names.sort();
+    names
+}
+
+#[test]
+fn signs_with_signature_and_seal_images() {
+    use moc_core::StampLayout::*;
+    for (layout, expect) in [
+        (Text, vec![]),
+        (SignatureText, vec!["ImS"]),
+        (SealSignatureText, vec!["ImC", "ImS"]),
+        (ImageOnly, vec!["ImC", "ImS"]),
+    ] {
+        let out = moc_core::pdf::sign_pdf(&minimal_pdf(), &identity(), &mut FakeSigner, &image_options(layout))
+            .unwrap_or_else(|e| panic!("{layout:?}: {e:#}"))
+            .bytes;
+        assert_eq!(moc_core::pdf::inspect(&out).unwrap().signature_count, 1);
+        assert_eq!(appearance_images(&out), expect, "{layout:?}");
+        if let Ok(dir) = std::env::var("MOC_TEST_OUT") {
+            std::fs::write(format!("{dir}/stamp-{layout:?}.pdf"), &out).unwrap();
+        }
+    }
 }
 
 // ------------------------------------------------------------ PDF có mật khẩu
@@ -221,6 +304,20 @@ mod encrypted {
             if let Ok(dir) = std::env::var("MOC_TEST_OUT") {
                 std::fs::write(format!("{dir}/enc-{algo:?}.pdf"), &twice).unwrap();
                 std::fs::write(format!("{dir}/orig-{algo:?}.pdf"), &pdf).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn signs_encrypted_pdf_with_images() {
+        for algo in [Algo::Rc4, Algo::Aes256] {
+            let pdf = encrypted_pdf(algo, "user", "owner", Permissions::all());
+            let mut o = image_options(moc_core::StampLayout::SealSignatureText);
+            o.password = Some("user".into());
+            let out = moc_core::pdf::sign_pdf(&pdf, &identity(), &mut FakeSigner, &o).unwrap().bytes;
+            assert_eq!(moc_core::pdf::inspect_with_password(&out, Some("user")).unwrap().signature_count, 1);
+            if let Ok(dir) = std::env::var("MOC_TEST_OUT") {
+                std::fs::write(format!("{dir}/stamp-enc-{algo:?}.pdf"), &out).unwrap();
             }
         }
     }

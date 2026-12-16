@@ -10,7 +10,7 @@
 | **Kiểm tra dài hạn (B-LT)** | Hỏi OCSP (không được thì tải CRL) cho chuỗi người ký và chuỗi máy chủ dấu thời gian, nhúng vào `/DSS` của PDF — kiểm tra được cả khi không có mạng hay CA ngừng dịch vụ. Chứng thư đã bị thu hồi thì dừng, không ký. |
 | **PDF có mật khẩu** | Mở bằng mật khẩu người dùng hoặc chủ sở hữu (RC4, AES-128, AES-256); tệp đã ký giữ nguyên mật khẩu và quyền của tệp gốc. Mật khẩu chỉ giữ trong bộ nhớ. |
 | **Chuỗi chứng thư** | Tự tải CA trung gian/gốc còn thiếu qua AIA và nhúng vào chữ ký (gốc VGCA thường không có sẵn trong Windows). |
-| **Con dấu** | Tiếng Việt có dấu (nhúng subset font Arial), kéo thả vị trí trên bản xem trước trang; đặt đúng trên trang xoay. |
+| **Con dấu** | Tiếng Việt có dấu (nhúng subset font Arial), kéo thả vị trí và kéo giãn trên bản xem trước trang; đặt đúng trên trang xoay. Bốn kiểu: chỉ chữ, chữ ký tay + thông tin, chữ ký + con dấu đỏ (trùm 1/3 chữ ký) + thông tin, chỉ ảnh. Ảnh PNG/JPEG gắn theo từng chứng thư (tự bỏ nền trắng); chọn dòng thông tin, nhãn Việt/Anh/song ngữ, kiểu ngày — tất cả trong hộp thoại *Mẫu con dấu*, bảng ký chỉ giữ trang, lý do (có gợi ý) và nơi ký. |
 | **Hàng loạt** | Ký nhiều tệp một lần, nhập PIN một lần cho cả lô. |
 | **Xem trước** | Thu phóng 25–400% bằng **Ctrl + lăn chuột** (giữ nguyên điểm dưới con trỏ), chụm hai ngón trên touchpad, `Ctrl` + `=` / `−` / `0` hoặc nút trên thanh trang; phóng to thì cuộn hoặc kéo nền để di chuyển, ảnh trang được dựng lại nét theo mức thu phóng và DPI màn hình. |
 | **Giao diện co giãn** | Dùng được từ cửa sổ 900 × 600 tới màn 4K: màn hẹp thu thanh bên thành cột biểu tượng, co danh sách và bảng tuỳ chọn; lưới thẻ (Chứng thư số, Hướng dẫn) đổi số cột theo bề rộng. |
@@ -36,6 +36,7 @@ cargo run --release -p moc-cli -- --help
 ```powershell
 moc-cli list                                   # chứng thư ký được trên máy
 moc-cli sign hop-dong.pdf --cert 1 --stamp     # ký bằng chứng thư số 1, có con dấu
+moc-cli sign hop-dong.pdf --stamp --layout seal --signature-image ky.png --seal-image dau.png
 moc-cli sign *.pdf --pfx chu-ky.pfx -o da-ky   # ký hàng loạt bằng PFX
 moc-cli sign bao-cao.docx --tsa http://timestamp.digicert.com
 moc-cli sign hop-dong.pdf --ltv --tsa-auto     # B-LT, TSA theo nhà cung cấp chứng thư

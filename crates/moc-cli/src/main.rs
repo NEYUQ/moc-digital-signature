@@ -29,7 +29,7 @@ enum Command {
     /// Liệt kê chứng thư ký được trên máy (USB Token, kho Windows, PFX đã thêm).
     List,
     /// Ký một hoặc nhiều tệp.
-    Sign(SignArgs),
+    Sign(Box<SignArgs>),
     /// Thử xin dấu thời gian từ một máy chủ TSA.
     Tsa {
         /// Địa chỉ máy chủ; bỏ trống để thử tất cả máy chủ gợi ý.
@@ -86,6 +86,15 @@ struct SignArgs {
     /// Hiển thị con dấu ở góc dưới phải trang cuối.
     #[arg(long)]
     stamp: bool,
+    /// Kiểu con dấu (mặc định: theo cài đặt của ứng dụng).
+    #[arg(long, value_enum, requires = "stamp")]
+    layout: Option<Layout>,
+    /// Ảnh chữ ký tay PNG/JPEG (mặc định: ảnh đã gắn cho chứng thư trong ứng dụng).
+    #[arg(long, value_name = "ẢNH", requires = "stamp")]
+    signature_image: Option<PathBuf>,
+    /// Ảnh con dấu tổ chức PNG/JPEG (mặc định: ảnh đã gắn cho chứng thư).
+    #[arg(long, value_name = "ẢNH", requires = "stamp")]
+    seal_image: Option<PathBuf>,
     /// Kiểu chữ ký PDF.
     #[arg(long, value_enum, default_value_t = Format::Pades)]
     format: Format,
@@ -122,7 +131,7 @@ fn main() {
 fn run(cli: Cli) -> Result<()> {
     match cli.command {
         Command::List => list(),
-        Command::Sign(a) => sign(a),
+        Command::Sign(a) => sign(*a),
         Command::Tsa { url } => tsa(url),
         Command::Chain { cert } => chain(cert),
         Command::Revocation { cert } => revocation(cert),
@@ -199,6 +208,49 @@ fn secret_for(prompt: &str, env: Option<&str>) -> Result<String> {
     Ok(rpassword::prompt_password(format!("{prompt}: "))?)
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+enum Layout {
+    /// Khung chữ có vạch đỏ son.
+    Text,
+    /// Ảnh chữ ký tay + thông tin.
+    Signature,
+    /// Ảnh chữ ký + con dấu trùm 1/3 bên trái + thông tin.
+    Seal,
+    /// Chỉ ảnh, không có chữ.
+    Image,
+}
+
+/// Mẫu con dấu: kiểu và dòng thông tin theo cài đặt, ảnh theo tham số hoặc
+/// ảnh đã gắn cho chứng thư.
+fn appearance(a: &SignArgs, settings: &Settings, identity: &Identity) -> Result<moc_core::StampAppearance> {
+    use moc_core::config::StampImageKind;
+    let mut style = settings.stamp_style.clone();
+    if let Some(l) = a.layout {
+        style.layout = match l {
+            Layout::Text => moc_core::StampLayout::Text,
+            Layout::Signature => moc_core::StampLayout::SignatureText,
+            Layout::Seal => moc_core::StampLayout::SealSignatureText,
+            Layout::Image => moc_core::StampLayout::ImageOnly,
+        };
+        style.size = None;
+    }
+    let image = |arg: &Option<PathBuf>, kind| -> Result<_> {
+        Ok(match arg {
+            Some(p) => Some(std::sync::Arc::new(moc_core::StampImage::load(p)?)),
+            None => settings.stamp_image(&identity.cert.thumbprint, kind),
+        })
+    };
+    let ap = moc_core::StampAppearance {
+        signature: image(&a.signature_image, StampImageKind::Signature)?,
+        seal: image(&a.seal_image, StampImageKind::Seal)?,
+        style,
+    };
+    if ap.style.layout.uses_signature() && ap.signature.is_none() && ap.seal.is_none() {
+        eprintln!("! kiểu con dấu cần ảnh nhưng chưa có ảnh nào — dùng kiểu chỉ chữ");
+    }
+    Ok(ap)
+}
+
 fn sign(a: SignArgs) -> Result<()> {
     let mut settings = Settings::load();
     if let Some(dir) = &a.out_dir {
@@ -252,7 +304,8 @@ fn sign(a: SignArgs) -> Result<()> {
         reason: a.reason.clone().unwrap_or_else(|| settings.reason.clone()),
         location: a.location.clone().unwrap_or_else(|| settings.location.clone()),
         contact: settings.contact.clone(),
-        stamp: a.stamp.then_some(StampPlacement { page: usize::MAX, x: 0.52, y: 0.84, w: 0.4, h: 0.09 }),
+        stamp: a.stamp.then_some(StampPlacement { page: usize::MAX, x: 0., y: 0., w: 0., h: 0. }),
+        appearance: if a.stamp { appearance(&a, &settings, &identity)? } else { Default::default() },
         time: chrono::Local::now(),
         tsa_url,
         format: match a.format {

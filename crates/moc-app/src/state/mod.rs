@@ -6,10 +6,12 @@ mod model;
 mod notify;
 mod signing;
 mod stamp;
+mod stamp_style;
 mod update;
 mod zoom;
 
 pub use model::*;
+pub use stamp_style::{Resize, StampAssets};
 pub use update::UpdateState;
 pub use zoom::{PREVIEW_PAD, Pan, ZOOM_MAX, ZOOM_MIN, Zoom, ZoomAnchor, wheel_factor};
 
@@ -40,6 +42,14 @@ pub struct MocApp {
     pub stamp_pos: (f32, f32),
     pub stamp_page: StampPage,
     pub drag: Option<Drag>,
+    /// Đang kéo góc để đổi cỡ con dấu.
+    pub resize: Option<Resize>,
+    /// Ảnh chữ ký tay / con dấu của chứng thư đang chọn.
+    pub stamp_assets: StampAssets,
+    /// Menu thả xuống đang mở.
+    pub open_menu: Option<Menu>,
+    /// Mở phần Bảo mật (dấu thời gian, B-LT) trong bảng tuỳ chọn.
+    pub security_open: bool,
     /// Kích thước (px) khung trang đang hiển thị — để đổi kéo chuột ra tỉ lệ.
     pub page_box: (f32, f32),
     /// Mức thu phóng bản xem trước (giữ khi đổi trang/tài liệu).
@@ -121,6 +131,10 @@ impl MocApp {
             stamp_pos: (0.0, 0.0),
             stamp_page: StampPage::Last,
             drag: None,
+            resize: None,
+            stamp_assets: StampAssets::default(),
+            open_menu: None,
+            security_open: false,
             page_box: (1.0, 1.0),
             zoom: Zoom::Fit,
             fit_scale: 1.0,
@@ -150,7 +164,7 @@ impl MocApp {
             update_installing: false,
             update_dismissed: false,
         };
-        app.stamp_pos = app.preset_pos(Corner::BottomRight, None);
+        app.stamp_pos = app.default_stamp_pos();
         app.rescan(cx);
         app.start_identity_checks(cx);
         app.start_update_checks(cx);

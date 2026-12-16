@@ -183,6 +183,31 @@ impl MocApp {
                     ),
             ))
             .child(section(
+                "Mẫu con dấu",
+                "Kiểu con dấu, ảnh chữ ký tay và con dấu đỏ, các dòng thông tin in lên trang.",
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_color(t::ink2())
+                            .truncate()
+                            .child(format!(
+                                "{} · {} dòng thông tin",
+                                self.settings.stamp_style.layout.label(),
+                                self.settings.stamp_style.fields.len()
+                            )),
+                    )
+                    .child(
+                        button("settings-stamp-style", "Sửa mẫu con dấu")
+                            .build()
+                            .on_click(cx.listener(|this, _, _, cx| this.open_stamp_style(cx))),
+                    ),
+            ))
+            .child(section(
                 "Dấu thời gian",
                 "Dấu thời gian RFC 3161 chứng minh chữ ký có trước thời điểm máy chủ xác nhận — vẫn kiểm tra được sau khi chứng thư hết hạn.",
                 self.render_tsa_settings(cx),

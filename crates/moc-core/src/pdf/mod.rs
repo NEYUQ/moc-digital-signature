@@ -9,16 +9,22 @@ mod ltv;
 pub mod preview;
 mod serialize;
 mod sign;
+pub mod stamp;
 
 pub use inspect::{PageGeom, PasswordError, PdfInfo, inspect, inspect_with_password};
 pub use ltv::LtvReport;
 pub use sign::{SignedPdf, sign_pdf};
+pub use stamp::{
+    DateStyle, LabelLang, StampAppearance, StampField, StampImage, StampInfo, StampLayout, StampLine, StampStyle,
+    stamp_layout, stamp_lines,
+};
 
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 
 /// Vị trí con dấu theo tỉ lệ trên trang đang hiển thị (0..1, gốc ở góc
 /// trên-trái như trên màn hình) — ứng dụng không cần biết toạ độ PDF.
+/// `w` hoặc `h` ≤ 0: dùng kích thước của mẫu con dấu, đặt ở góc dưới-phải.
 #[derive(Clone, Copy, Debug)]
 pub struct StampPlacement {
     pub page: usize,
@@ -35,6 +41,8 @@ pub struct PdfSignOptions {
     pub contact: String,
     /// None = chữ ký ẩn (không có con dấu hiển thị).
     pub stamp: Option<StampPlacement>,
+    /// Kiểu con dấu, các dòng thông tin, ảnh chữ ký tay / con dấu.
+    pub appearance: StampAppearance,
     pub time: DateTime<Local>,
     /// Máy chủ dấu thời gian RFC 3161; None = không đóng dấu thời gian.
     pub tsa_url: Option<String>,

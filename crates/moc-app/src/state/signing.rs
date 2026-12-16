@@ -46,6 +46,7 @@ impl MocApp {
             return;
         }
         self.sync_settings(cx);
+        self.remember_reason();
         // PDF còn khoá (chưa nhập / sai mật khẩu, hoặc cần mật khẩu chủ sở hữu):
         // hỏi trước, đừng để cả lô dừng giữa chừng.
         if let Some(idx) = self.docs.iter().position(|d| !matches!(d.status, DocStatus::Done(_)) && d.lock.is_some()) {
@@ -113,6 +114,8 @@ impl MocApp {
         let (sw, sh) = self.stamp_frac();
         let pos = self.stamp_pos;
         let stamp_page = self.stamp_page;
+        self.sync_stamp_assets();
+        let appearance = self.stamp_appearance();
 
         cx.spawn(async move |this, cx| {
             // Tải CA trung gian/gốc còn thiếu (vd. gốc VGCA) để chữ ký mang đủ chuỗi.
@@ -152,6 +155,7 @@ impl MocApp {
                         w: sw,
                         h: sh,
                     }),
+                    appearance: appearance.clone(),
                     time: chrono::Local::now(),
                     tsa_url: settings.tsa_for(&identity.cert),
                     format: settings.pdf_format,

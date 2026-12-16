@@ -13,23 +13,14 @@ impl MocApp {
 
     pub fn stamp_frac(&self) -> (f32, f32) {
         let (w, h) = self.view_page_size().unwrap_or((595., 842.));
-        ((STAMP_W_PT / w).min(0.9), (STAMP_H_PT / h).min(0.5))
+        let (sw, sh) = self.settings.stamp_style.size();
+        ((sw / w).min(0.9), (sh / h).min(0.5))
     }
 
-    pub fn preset_pos(&self, c: Corner, size: Option<(f32, f32)>) -> (f32, f32) {
-        let (fw, fh) = size.unwrap_or_else(|| self.stamp_frac());
-        let (mx, my) = (0.06, 0.05);
-        match c {
-            Corner::TopLeft => (mx, my),
-            Corner::TopRight => (1. - fw - mx, my),
-            Corner::BottomLeft => (mx, 1. - fh - my),
-            Corner::BottomRight => (1. - fw - mx, 1. - fh - my),
-        }
-    }
-
-    pub fn place_corner(&mut self, c: Corner, cx: &mut Context<Self>) {
-        self.stamp_pos = self.preset_pos(c, None);
-        cx.notify();
+    /// Vị trí mặc định: góc dưới-phải, cách mép như lõi (`pdf::sign`) đặt khi không có vị trí.
+    pub fn default_stamp_pos(&self) -> (f32, f32) {
+        let (fw, fh) = self.stamp_frac();
+        (1. - fw - 0.06, 1. - fh - 0.05)
     }
 
     pub fn clamp_stamp(&mut self) {

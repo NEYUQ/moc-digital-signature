@@ -25,5 +25,8 @@ pub mod x509;
 pub use config::{HistoryEntry, Settings};
 pub use job::{SignOutcome, is_pdf, output_path, sign_file};
 pub use keystore::{Identity, KeySource, RawSigner, SourceKind};
-pub use pdf::{LtvReport, PasswordError, PdfFormat, PdfInfo, PdfSignOptions, StampPlacement};
+pub use pdf::{
+    LtvReport, PasswordError, PdfFormat, PdfInfo, PdfSignOptions, StampAppearance, StampImage, StampLayout,
+    StampPlacement, StampStyle,
+};
 pub use x509::{CertInfo, KeyAlgorithm, Vendor};

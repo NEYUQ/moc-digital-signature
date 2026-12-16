@@ -6,10 +6,14 @@ use crate::ui::{self, button, icon, icon_button};
 use gpui::{AnyElement, Context, FontWeight, IntoElement, MouseButton, Window, div, prelude::*, px};
 
 impl MocApp {
-    pub(crate) fn render_modal(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(crate) fn render_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let modal = self.modal.as_ref()?;
         let content: AnyElement = match modal {
             Modal::PickCert => self.render_cert_picker(cx).into_any_element(),
+            Modal::StampStyle => {
+                let max_h = f32::from(window.viewport_size().height) - 48.;
+                self.render_stamp_style_modal(max_h, cx).into_any_element()
+            }
             Modal::UpdateRequired => self.render_update_required(cx).into_any_element(),
             Modal::Secret { purpose, error } => {
                 let (title, prompt, action) = match purpose {

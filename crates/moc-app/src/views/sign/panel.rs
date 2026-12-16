@@ -1,6 +1,6 @@
 //! Bảng tuỳ chọn ký bên phải.
 
-use crate::state::{Corner, MocApp, Modal, StampPage};
+use crate::state::{Menu, MocApp, Modal, StampPage};
 use crate::theme as t;
 use crate::ui::{self, button, icon};
 use gpui::{Context, FontWeight, IntoElement, div, prelude::*, px};
@@ -8,12 +8,15 @@ use moc_core::PdfFormat;
 
 impl MocApp {
     pub(crate) fn render_panel(&mut self, width: f32, cx: &mut Context<Self>) -> impl IntoElement {
+        // Dựng trước: cần `&mut self`, còn các closure bên dưới mượn `self`.
+        let inner_w = width - 40.;
+        let stamp_card = self.render_stamp_card(inner_w, cx).into_any_element();
+        let reason_field = self.render_reason_field(inner_w, cx).into_any_element();
+        let security = self.render_security(cx).into_any_element();
         let identity = self.current_identity().cloned();
         let pending = self.pending_count();
         let signing = self.signing;
         let timestamp = self.settings.timestamp;
-        let ltv = self.settings.ltv;
-        let tsa_label = self.tsa_label();
         let footer = match (self.settings.pdf_format, timestamp) {
             (PdfFormat::Pades, true) if self.settings.ltv => "PAdES B-LT · CAdES-T · SHA-256",
             (PdfFormat::Pades, true) => "PAdES B-T · CAdES-T · SHA-256",
@@ -121,53 +124,6 @@ impl MocApp {
                     .into_any_element(),
             };
 
-        let corner = |id: &'static str, c: Corner, cx: &mut Context<Self>| {
-            let (px_, py_) = self.preset_pos(c, None);
-            let active = (self.stamp_pos.0 - px_).abs() < 0.005 && (self.stamp_pos.1 - py_).abs() < 0.005;
-            let (top, left) = match c {
-                Corner::TopLeft => (true, true),
-                Corner::TopRight => (true, false),
-                Corner::BottomLeft => (false, true),
-                Corner::BottomRight => (false, false),
-            };
-            div()
-                .id(id)
-                .size(px(30.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(if active { t::seal() } else { t::border_strong() })
-                .bg(if active { t::seal_soft() } else { t::surface() })
-                .cursor_pointer()
-                .hover(|s| s.border_color(t::seal()))
-                .relative()
-                .child(
-                    div()
-                        .absolute()
-                        .w(px(12.))
-                        .h(px(5.))
-                        .rounded(px(1.5))
-                        .bg(if active { t::seal() } else { t::ink3() })
-                        .when(top, |d| d.top(px(5.)))
-                        .when(!top, |d| d.bottom(px(5.)))
-                        .when(left, |d| d.left(px(5.)))
-                        .when(!left, |d| d.right(px(5.))),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| this.place_corner(c, cx)))
-        };
-
-        let page_chip = |id: &'static str, label: String, p: StampPage, cx: &mut Context<Self>| {
-            let active = match (self.stamp_page, p) {
-                (StampPage::Index(_), StampPage::Index(_)) => true,
-                (a, b) => a == b,
-            };
-            ui::chip(id, label, active).on_click(cx.listener(move |this, _, _, cx| this.set_stamp_page(p, cx)))
-        };
-        let custom_label = match self.stamp_page {
-            StampPage::Index(i) => format!("Trang {}", i + 1),
-            _ => "Trang đang xem".into(),
-        };
-        let view_page = self.current_doc().map(|d| d.view_page).unwrap_or(0);
-
         let blocked = self.update_blocks_signing() && !signing && pending > 0;
         let label = if blocked {
             "Cập nhật để tiếp tục ký".to_string()
@@ -204,13 +160,13 @@ impl MocApp {
                         div()
                             .flex()
                             .flex_col()
-                            .gap(px(12.))
+                            .gap(px(10.))
                             .child(
                                 div()
                                     .flex()
                                     .items_center()
                                     .justify_between()
-                                    .child(ui::section_label("Con dấu hiển thị"))
+                                    .child(ui::section_label("Hiển thị trên trang"))
                                     .child(ui::toggle("stamp-toggle", self.visible_stamp).on_click(cx.listener(
                                         |this, _, _, cx| {
                                             this.visible_stamp = !this.visible_stamp;
@@ -218,120 +174,18 @@ impl MocApp {
                                         },
                                     ))),
                             )
-                            .when(self.visible_stamp, |d| {
-                                d.child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(14.))
-                                        .child(
-                                            div()
-                                                .grid()
-                                                .grid_cols(2)
-                                                .gap(px(5.))
-                                                .flex_none()
-                                                .child(corner("c-tl", Corner::TopLeft, cx))
-                                                .child(corner("c-tr", Corner::TopRight, cx))
-                                                .child(corner("c-bl", Corner::BottomLeft, cx))
-                                                .child(corner("c-br", Corner::BottomRight, cx)),
-                                        )
-                                        .child(
-                                            div()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .text_size(px(12.))
-                                                .text_color(t::ink2())
-                                                .child("Chọn góc nhanh, hoặc kéo con dấu trực tiếp trên trang."),
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_wrap()
-                                        .gap(px(6.))
-                                        .child(page_chip("p-first", "Trang đầu".into(), StampPage::First, cx))
-                                        .child(page_chip("p-last", "Trang cuối".into(), StampPage::Last, cx))
-                                        .child(page_chip("p-custom", custom_label, StampPage::Index(view_page), cx)),
-                                )
-                            })
-                            .when(!self.visible_stamp, |d| {
-                                d.child(
-                                    div()
-                                        .flex()
-                                        .gap(px(8.))
-                                        .text_size(px(12.))
-                                        .text_color(t::ink2())
-                                        .child(icon("eye-off", 15., t::ink3()))
-                                        .child("Chữ ký ẩn: vẫn hợp lệ, xem trong bảng Chữ ký của trình đọc PDF."),
-                                )
-                            }),
+                            .child(stamp_card),
                     )
                     .child(
                         div()
                             .flex()
                             .flex_col()
                             .gap(px(12.))
-                            .child(ui::section_label("Thông tin chữ ký"))
-                            .child(ui::field("Lý do ký", self.reason.clone()))
+                            .child(ui::section_label("Lý do và nơi ký"))
+                            .child(reason_field)
                             .child(ui::field("Nơi ký", self.location.clone())),
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(8.))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .justify_between()
-                                    .child(ui::section_label("Dấu thời gian"))
-                                    .child(ui::toggle("tsa-toggle", timestamp).on_click(cx.listener(
-                                        move |this, _, _, cx| {
-                                            this.set_timestamp(!timestamp, cx);
-                                        },
-                                    ))),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .gap(px(8.))
-                                    .text_size(px(12.))
-                                    .text_color(t::ink2())
-                                    .child(icon("clock", 15., t::ink3()))
-                                    .child(div().flex_1().min_w_0().child(if timestamp {
-                                        format!("Xác nhận thời điểm ký bởi {}. Cần kết nối mạng.", tsa_label)
-                                    } else {
-                                        "Tắt: thời điểm ký lấy theo đồng hồ máy này.".to_string()
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .justify_between()
-                                    .pt(px(6.))
-                                    .child(ui::section_label("Kiểm tra dài hạn (B-LT)"))
-                                    .child(ui::toggle("ltv-toggle", ltv).on_click(cx.listener(
-                                        move |this, _, _, cx| {
-                                            this.set_ltv(!ltv, cx);
-                                        },
-                                    ))),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .gap(px(8.))
-                                    .text_size(px(12.))
-                                    .text_color(t::ink2())
-                                    .child(icon("shield", 15., t::ink3()))
-                                    .child(div().flex_1().min_w_0().child(if ltv {
-                                        "Nhúng OCSP/CRL của CA vào PDF để kiểm tra được lâu dài. Cần kết nối mạng."
-                                    } else {
-                                        "Tắt: người nhận cần mạng để kiểm tra trạng thái thu hồi."
-                                    })),
-                            ),
-                    ),
+                    .child(security),
             )
             .child(
                 div()
@@ -368,5 +222,271 @@ impl MocApp {
                             .child(footer),
                     ),
             )
+    }
+
+    /// Con dấu: xem nhanh đúng như sẽ in, tóm tắt mẫu, nút Sửa mẫu, chọn trang.
+    fn render_stamp_card(&mut self, inner_w: f32, cx: &mut Context<Self>) -> impl IntoElement {
+        if !self.visible_stamp {
+            return div()
+                .flex()
+                .gap(px(8.))
+                .text_size(px(12.))
+                .text_color(t::ink2())
+                .child(icon("eye-off", 15., t::ink3()))
+                .child("Chữ ký ẩn: vẫn hợp lệ, xem trong bảng Chữ ký của trình đọc PDF.")
+                .into_any_element();
+        }
+        let style = self.settings.stamp_style.clone();
+        let (sw, sh) = style.size();
+        let avail = inner_w - 26.;
+        let scale = (avail / sw).min(64. / sh).min(1.2);
+        let thumb = self.stamp_paint(sw, sh, scale, cx).into_box(sw * scale, sh * scale);
+        let missing = self.stamp_missing_images();
+        let n_lines = self.stamp_lines_now(cx).len();
+        let summary = if style.layout.has_text() && !missing {
+            format!("{n_lines} dòng · {} × {} pt", sw.round(), sh.round())
+        } else if missing {
+            format!("Chưa có ảnh · {} × {} pt", sw.round(), sh.round())
+        } else {
+            format!("Không in chữ · {} × {} pt", sw.round(), sh.round())
+        };
+
+        let page_seg = |id: &'static str, label: String, p: StampPage, first: bool, cx: &mut Context<Self>| {
+            let active = match (self.stamp_page, p) {
+                (StampPage::Index(_), StampPage::Index(_)) => true,
+                (a, b) => a == b,
+            };
+            ui::segment(id, label, active, first)
+                .on_click(cx.listener(move |this, _, _, cx| this.set_stamp_page(p, cx)))
+        };
+        let view_page = self.current_doc().map(|d| d.view_page).unwrap_or(0);
+        let this_page = match self.stamp_page {
+            StampPage::Index(i) => format!("Trang {}", i + 1),
+            _ => "Trang này".into(),
+        };
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(
+                div()
+                    .rounded(px(10.))
+                    .border_1()
+                    .border_color(t::border())
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .id("stamp-thumb")
+                            .h(px(88.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(t::canvas())
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| this.open_stamp_style(cx)))
+                            .child(thumb)
+                            .tooltip(ui::tooltip("Sửa mẫu con dấu")),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .px(px(12.))
+                            .py(px(10.))
+                            .border_t_1()
+                            .border_color(t::border())
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        div()
+                                            .text_size(px(13.))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .truncate()
+                                            .child(style.layout.label()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(11.5))
+                                            .truncate()
+                                            .text_color(if missing { t::warn() } else { t::ink3() })
+                                            .child(summary),
+                                    ),
+                            )
+                            .child(
+                                button("stamp-edit", "Sửa mẫu")
+                                    .small()
+                                    .build()
+                                    .on_click(cx.listener(|this, _, _, cx| this.open_stamp_style(cx))),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(div().text_size(px(12.)).text_color(t::ink2()).child("Trang"))
+                    .child(
+                        ui::segmented()
+                            .child(page_seg("p-first", "Trang đầu".into(), StampPage::First, true, cx))
+                            .child(page_seg("p-last", "Trang cuối".into(), StampPage::Last, false, cx))
+                            .child(page_seg("p-this", this_page, StampPage::Index(view_page), false, cx)),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(t::ink3())
+                            .child("Kéo con dấu trên trang để đặt; kéo góc dưới-phải để đổi cỡ."),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// Ô Lý do ký: gõ tự do, hoặc chọn từ lý do gợi ý / đã dùng.
+    fn render_reason_field(&mut self, inner_w: f32, cx: &mut Context<Self>) -> impl IntoElement {
+        let open = self.open_menu == Some(Menu::Reason);
+        let current = self.reason.read(cx).text();
+        let options = self.reason_options();
+        ui::field(
+            "Lý do ký",
+            div()
+                .relative()
+                .child(self.reason.clone())
+                .child(
+                    div()
+                        .id("reason-menu")
+                        .absolute()
+                        .top(px(1.))
+                        .right(px(1.))
+                        .bottom(px(1.))
+                        .w(px(32.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_r(px(7.))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(t::hover()))
+                        .on_mouse_down(
+                            gpui::MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.open_menu = Some(Menu::Reason);
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        )
+                        .child(icon("chevron-down", 14., t::ink3()))
+                        .tooltip(ui::tooltip("Chọn lý do có sẵn")),
+                )
+                .when(open, |d| {
+                    let items = options.into_iter().enumerate().map(|(i, r)| {
+                        let active = r == current;
+                        let value = r.clone();
+                        ui::dropdown_item(("reason-opt", i), r, active)
+                            .on_click(cx.listener(move |this, _, _, cx| this.set_reason(value.clone(), cx)))
+                            .into_any_element()
+                    });
+                    d.child(
+                        div()
+                            .on_mouse_down_out(cx.listener(|this, _, _, cx| this.close_menu(cx)))
+                            .child(ui::dropdown(inner_w, 40., true, items)),
+                    )
+                }),
+        )
+    }
+
+    /// Dấu thời gian và B-LT, thu gọn thành một dòng tóm tắt.
+    fn render_security(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let open = self.security_open;
+        let timestamp = self.settings.timestamp;
+        let ltv = self.settings.ltv;
+        let tsa_label = self.tsa_label();
+        let summary = format!(
+            "Dấu thời gian {} · B-LT {}",
+            if timestamp { "bật" } else { "tắt" },
+            if ltv { "bật" } else { "tắt" }
+        );
+        let option = |id: &'static str,
+                      title: &'static str,
+                      on: bool,
+                      desc: String,
+                      ic: &'static str,
+                      cx: &mut Context<Self>| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).child(title))
+                        .child(ui::toggle(id, on).on_click(cx.listener(move |this, _, _, cx| match id {
+                            "tsa-toggle" => this.set_timestamp(!on, cx),
+                            _ => this.set_ltv(!on, cx),
+                        }))),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .text_size(px(12.))
+                        .text_color(t::ink2())
+                        .child(icon(ic, 15., t::ink3()))
+                        .child(div().flex_1().min_w_0().child(desc)),
+                )
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(
+                div()
+                    .id("security-toggle")
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.security_open = !this.security_open;
+                        cx.notify();
+                    }))
+                    .child(ui::section_label("Bảo mật"))
+                    .child(div().flex_1())
+                    .child(div().text_size(px(12.)).text_color(t::ink3()).child(summary))
+                    .child(icon(if open { "chevron-down" } else { "chevron-right" }, 14., t::ink3())),
+            )
+            .when(open, |d| {
+                d.child(option(
+                    "tsa-toggle",
+                    "Dấu thời gian",
+                    timestamp,
+                    if timestamp {
+                        format!("Xác nhận thời điểm ký bởi {tsa_label}. Cần kết nối mạng.")
+                    } else {
+                        "Tắt: thời điểm ký lấy theo đồng hồ máy này.".into()
+                    },
+                    "clock",
+                    cx,
+                ))
+                .child(option(
+                    "ltv-toggle",
+                    "Kiểm tra dài hạn (B-LT)",
+                    ltv,
+                    if ltv {
+                        "Nhúng OCSP/CRL của CA vào PDF để kiểm tra được lâu dài. Cần kết nối mạng.".into()
+                    } else {
+                        "Tắt: người nhận cần mạng để kiểm tra trạng thái thu hồi.".into()
+                    },
+                    "shield",
+                    cx,
+                ))
+            })
     }
 }

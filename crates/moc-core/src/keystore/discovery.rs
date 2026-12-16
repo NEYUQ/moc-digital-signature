@@ -97,6 +97,7 @@ mod tests {
             subject_o: None,
             subject_id: None,
             subject_email: None,
+            subject_title: None,
             issuer_cn: "CA".into(),
             serial_hex: "01".into(),
             not_before: chrono::Utc::now(),
