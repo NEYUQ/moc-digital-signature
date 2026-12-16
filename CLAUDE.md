@@ -75,7 +75,6 @@ scripts/verify.py              kiểm tra ngoài
 
 ## Môi trường đã biết (máy của người dùng)
 
-- USB Token **VNPT-CA Ace** (SecureMetric ST3Ace), driver CSP "VNPT-CA Ace PKI Token CSP v1.0", PKCS#11 `vnptca_p11_v8.dll` (Program Files, "VNPT eContract"). Chỉ một chứng thư test còn hạn (thumbprint bắt đầu `C1FC286B`, hết hạn 19/05/2027). Thông tin cá nhân trên chứng thư không đưa ra ngoài.
 - Poppler ở `C:\Program Files\poppler-*\Library\bin`, OpenSSL 3.5 trong PATH (Git).
 - TSA đã thử chạy được: `tsa.ca.gov.vn` (VGCA, mặc định), DigiCert, Sectigo, GlobalSign. `tsa.vnpt-ca.vn` là địa chỉ đoán, không trả lời.
 
