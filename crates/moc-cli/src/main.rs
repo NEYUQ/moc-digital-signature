@@ -4,12 +4,15 @@
 //! moc-cli list
 //! moc-cli sign hop-dong.pdf --cert 1 --stamp
 //! moc-cli sign bao-cao.docx --pfx chu-ky.pfx
+//! moc-cli sign hop-dong.pdf --ltv --tsa-auto
+//! moc-cli sign mat.pdf --pdf-password-env MAT_KHAU_PDF
 //! moc-cli tsa http://timestamp.digicert.com
+//! moc-cli revocation chung-thu.cer
 //! ```
 
 use anyhow::{Context, Result, anyhow, bail};
 use clap::{Parser, Subcommand, ValueEnum};
-use moc_core::cms::{TSA_PRESETS, timestamp};
+use moc_core::cms::timestamp;
 use moc_core::keystore::{self, Identity};
 use moc_core::{PdfFormat, PdfSignOptions, Settings, StampPlacement};
 use std::path::PathBuf;
@@ -32,8 +35,15 @@ enum Command {
         /// Địa chỉ máy chủ; bỏ trống để thử tất cả máy chủ gợi ý.
         url: Option<String>,
     },
-    /// Xem thông tin một tệp PDF (số trang, số chữ ký).
-    Inspect { file: PathBuf },
+    /// Xem thông tin một tệp PDF (số trang, số chữ ký, mã hoá).
+    Inspect {
+        file: PathBuf,
+        /// Đọc mật khẩu PDF từ biến môi trường này.
+        #[arg(long, value_name = "VAR")]
+        password_env: Option<String>,
+    },
+    /// Kiểm trạng thái thu hồi (OCSP, CRL) của một chứng thư .cer/.crt.
+    Revocation { cert: PathBuf },
     /// Dựng chuỗi chứng thư (tải CA cấp trên qua AIA) cho một tệp .cer/.crt.
     Chain { cert: PathBuf },
 }
@@ -61,6 +71,18 @@ struct SignArgs {
     /// Không đóng dấu thời gian.
     #[arg(long)]
     no_tsa: bool,
+    /// Tự chọn TSA theo nhà cung cấp chứng thư (VGCA → TSA VGCA).
+    #[arg(long, conflicts_with_all = ["tsa", "no_tsa"])]
+    tsa_auto: bool,
+    /// Nhúng OCSP/CRL vào PDF (PAdES B-LT); mặc định theo cài đặt.
+    #[arg(long)]
+    ltv: bool,
+    /// Không nhúng dữ liệu thu hồi.
+    #[arg(long, conflicts_with = "ltv")]
+    no_ltv: bool,
+    /// Đọc mật khẩu mở PDF (tệp có mật khẩu) từ biến môi trường này.
+    #[arg(long, value_name = "VAR")]
+    pdf_password_env: Option<String>,
     /// Hiển thị con dấu ở góc dưới phải trang cuối.
     #[arg(long)]
     stamp: bool,
@@ -103,9 +125,17 @@ fn run(cli: Cli) -> Result<()> {
         Command::Sign(a) => sign(a),
         Command::Tsa { url } => tsa(url),
         Command::Chain { cert } => chain(cert),
-        Command::Inspect { file } => {
-            let info = moc_core::pdf::inspect(&std::fs::read(&file)?)?;
-            println!("{} trang, {} chữ ký", info.pages.len(), info.signature_count);
+        Command::Revocation { cert } => revocation(cert),
+        Command::Inspect { file, password_env } => {
+            let pw = password_env.map(|v| std::env::var(&v).with_context(|| format!("biến môi trường {v} chưa đặt")));
+            let pw = pw.transpose()?;
+            let info = moc_core::pdf::inspect_with_password(&std::fs::read(&file)?, pw.as_deref())?;
+            println!(
+                "{} trang, {} chữ ký{}",
+                info.pages.len(),
+                info.signature_count,
+                if info.encrypted { ", có mã hoá" } else { "" }
+            );
             Ok(())
         }
     }
@@ -206,7 +236,18 @@ fn sign(a: SignArgs) -> Result<()> {
     }
     println!("Người ký : {} — {}", identity.cert.subject_cn, identity.cert.issuer_cn);
 
-    let tsa_url = if a.no_tsa { None } else { a.tsa.clone().or_else(|| settings.tsa().map(str::to_owned)) };
+    if a.tsa_auto {
+        settings.tsa_by_vendor = true;
+        settings.timestamp = true;
+    }
+    let tsa_url = if a.no_tsa { None } else { a.tsa.clone().or_else(|| settings.tsa_for(&identity.cert)) };
+    if let Some(u) = &tsa_url {
+        println!("Dấu thời gian: {}", settings.tsa_name(u));
+    }
+    let password = match &a.pdf_password_env {
+        Some(v) => Some(std::env::var(v).with_context(|| format!("biến môi trường {v} chưa đặt"))?),
+        None => None,
+    };
     let opts = PdfSignOptions {
         reason: a.reason.clone().unwrap_or_else(|| settings.reason.clone()),
         location: a.location.clone().unwrap_or_else(|| settings.location.clone()),
@@ -218,6 +259,8 @@ fn sign(a: SignArgs) -> Result<()> {
             Format::Pades => PdfFormat::Pades,
             Format::Pkcs7 => PdfFormat::Pkcs7,
         },
+        ltv: (settings.ltv || a.ltv) && !a.no_ltv,
+        password,
     };
 
     let mut signer = keystore::open(&identity, secret.as_deref())?;
@@ -227,7 +270,7 @@ fn sign(a: SignArgs) -> Result<()> {
         if let Some(s) = &mut o.stamp
             && moc_core::is_pdf(file)
         {
-            let n = moc_core::pdf::inspect(&std::fs::read(file)?)?.pages.len();
+            let n = moc_core::pdf::inspect_with_password(&std::fs::read(file)?, o.password.as_deref())?.pages.len();
             s.page = n.saturating_sub(1);
         }
         match moc_core::sign_file(file, &identity, signer.as_mut(), &o, &settings) {
@@ -236,6 +279,12 @@ fn sign(a: SignArgs) -> Result<()> {
                     format!("  · dấu thời gian {}", t.with_timezone(&chrono::Local).format("%d/%m/%Y %H:%M:%S"))
                 });
                 println!("✓ {}{}", r.output.display(), ts.unwrap_or_default());
+                if let Some(l) = &r.ltv {
+                    println!("  · {}", l.summary());
+                    for m in &l.missing {
+                        println!("    ! {m}");
+                    }
+                }
             }
             Err(e) => {
                 failed += 1;
@@ -252,7 +301,7 @@ fn sign(a: SignArgs) -> Result<()> {
 fn tsa(url: Option<String>) -> Result<()> {
     let urls: Vec<String> = match url {
         Some(u) => vec![u],
-        None => TSA_PRESETS.iter().map(|(_, u)| (*u).to_owned()).collect(),
+        None => Settings::load().known_tsa().into_iter().map(|(_, u)| u).collect(),
     };
     let mut ok = 0;
     for u in &urls {
@@ -276,15 +325,38 @@ fn tsa(url: Option<String>) -> Result<()> {
     Ok(())
 }
 
-fn chain(path: PathBuf) -> Result<()> {
-    let bytes = std::fs::read(&path)?;
-    let der = if bytes.starts_with(b"-----BEGIN") {
+fn read_cert(path: &PathBuf) -> Result<Vec<u8>> {
+    let bytes = std::fs::read(path)?;
+    Ok(if bytes.starts_with(b"-----BEGIN") {
         let text = String::from_utf8_lossy(&bytes);
-        let b64: String = text.lines().filter(|l| !l.starts_with("-----")).collect();
+        let b64: String =
+            text.lines().take_while(|l| !l.starts_with("-----END")).filter(|l| !l.starts_with("-----")).collect();
         decode_b64(&b64).ok_or_else(|| anyhow!("PEM hỏng"))?
     } else {
         bytes
-    };
+    })
+}
+
+fn revocation(path: PathBuf) -> Result<()> {
+    let der = read_cert(&path)?;
+    let mut pool = vec![der.clone()];
+    if let Err(e) = moc_core::x509::complete_chain(&der, &mut pool) {
+        eprintln!("! chưa dựng đủ chuỗi: {e:#}");
+    }
+    let vd = moc_core::x509::revocation::collect(&pool, &pool)?;
+    for c in &pool {
+        let info = moc_core::CertInfo::parse(c)?;
+        println!("{}  [{}]", info.subject_cn, info.vendor.short());
+    }
+    println!("{} OCSP, {} CRL, {} chứng thư", vd.ocsps.len(), vd.crls.len(), vd.certs.len());
+    for m in &vd.missing {
+        println!("! {m}");
+    }
+    Ok(())
+}
+
+fn chain(path: PathBuf) -> Result<()> {
+    let der = read_cert(&path)?;
     let mut chain = Vec::new();
     let res = moc_core::x509::complete_chain(&der, &mut chain);
     for c in std::iter::once(&der).chain(chain.iter()) {

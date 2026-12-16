@@ -41,6 +41,30 @@ impl MocApp {
             );
         }
 
+        if doc.is_locked() {
+            let wrong = doc.lock == Some(moc_core::PasswordError::Incorrect);
+            let idx = self.selected_doc.unwrap_or(0);
+            return area.items_center().justify_center().child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(14.))
+                    .child(ui::empty_state(
+                        "lock",
+                        if wrong { "Mật khẩu không đúng" } else { "Tệp PDF có mật khẩu" },
+                        "Nhập mật khẩu để xem và ký. Tệp đã ký giữ nguyên mật khẩu như tệp gốc.",
+                    ))
+                    .child(
+                        button("unlock-doc", "Nhập mật khẩu")
+                            .primary()
+                            .icon("lock")
+                            .build()
+                            .on_click(cx.listener(move |this, _, window, cx| this.unlock_doc(idx, window, cx))),
+                    ),
+            );
+        }
+
         if let Some(e) = doc.error.clone().filter(|_| doc.info.is_none()) {
             return area.items_center().justify_center().child(ui::empty_state("alert", "Không mở được tệp PDF", e));
         }

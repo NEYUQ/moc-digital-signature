@@ -5,6 +5,7 @@ use crate::state::{DocStatus, MocApp};
 use crate::theme as t;
 use crate::ui::{self, icon, icon_button};
 use gpui::{Context, ExternalPaths, FontWeight, IntoElement, div, prelude::*, px};
+use moc_core::PasswordError;
 
 impl MocApp {
     pub(crate) fn render_doc_list(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -18,6 +19,9 @@ impl MocApp {
                 DocStatus::Pending => (
                     if d.is_pdf {
                         match &d.info {
+                            _ if d.lock == Some(PasswordError::Incorrect) => "Sai mật khẩu — bấm để nhập lại".into(),
+                            _ if d.is_locked() => "Có mật khẩu — bấm để nhập".into(),
+                            Some(info) if info.restricted => "Cần mật khẩu chủ sở hữu để ký".into(),
                             Some(info) if info.signature_count > 0 => {
                                 format!("{} trang · đã có {} chữ ký", info.pages.len(), info.signature_count)
                             }
@@ -28,7 +32,7 @@ impl MocApp {
                     } else {
                         format!("{} · chữ ký rời .p7s", ui::human_size(d.size))
                     },
-                    t::ink3(),
+                    if d.lock.is_some() { t::warn() } else { t::ink3() },
                 ),
                 DocStatus::Signing => ("Đang ký…".into(), t::warn()),
                 DocStatus::Done(_) => ("Đã ký".into(), t::ok()),
@@ -47,7 +51,13 @@ impl MocApp {
                 .cursor_pointer()
                 .when(active, |r| r.bg(t::surface()).border_1().border_color(t::border()))
                 .when(!active, |r| r.border_1().border_color(gpui::transparent_black()).hover(|s| s.bg(t::hover())))
-                .on_click(cx.listener(move |this, _, _, cx| this.select_doc(i, cx)))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let reopen = this.selected_doc == Some(i) && this.docs.get(i).is_some_and(|d| d.lock.is_some());
+                    this.select_doc(i, cx);
+                    if reopen || this.docs.get(i).is_some_and(|d| d.is_locked()) {
+                        this.unlock_doc(i, window, cx);
+                    }
+                }))
                 .child(
                     div()
                         .w(px(34.))
@@ -66,6 +76,23 @@ impl MocApp {
                         .font_weight(FontWeight::BOLD)
                         .text_color(if d.is_pdf { t::seal() } else { t::ink2() })
                         .child(ext)
+                        .when(d.lock.is_some(), |b| {
+                            b.child(
+                                div()
+                                    .absolute()
+                                    .top(px(-5.))
+                                    .left(px(-5.))
+                                    .size(px(16.))
+                                    .rounded_full()
+                                    .bg(t::surface())
+                                    .border_1()
+                                    .border_color(t::border_strong())
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(icon("lock", 9., t::ink2())),
+                            )
+                        })
                         .when(done, |b| {
                             b.child(
                                 div()

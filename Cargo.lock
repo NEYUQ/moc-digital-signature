@@ -2999,7 +2999,10 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "moc-core",
+ "raw-window-handle",
  "unicode-segmentation",
+ "windows 0.62.2",
+ "windows-collections 0.3.2",
 ]
 
 [[package]]
@@ -3022,6 +3025,7 @@ dependencies = [
  "cryptoki",
  "libloading",
  "lopdf",
+ "md-5 0.10.6",
  "serde",
  "serde_json",
  "sha1",

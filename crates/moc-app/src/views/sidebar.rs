@@ -1,4 +1,5 @@
-//! Thanh bên: thương hiệu, điều hướng, trạng thái chứng thư.
+//! Thanh bên: thương hiệu, việc chính (ký, lịch sử, chứng thư), tiện ích ở đáy
+//! (hướng dẫn, cài đặt), trạng thái chứng thư.
 
 use super::{SIDEBAR_W, TOPBAR_H};
 use crate::state::{MocApp, Page};
@@ -46,6 +47,8 @@ impl MocApp {
                 .on_click(cx.listener(move |this, _, _, cx| this.navigate(page, cx)))
         };
 
+        // Cùng một con số cho mục điều hướng và thẻ trạng thái: chỉ đếm chứng thư còn hiệu lực.
+        let valid_certs = self.identities.iter().filter(|i| i.cert.is_valid_now()).count();
         let id = self.current_identity().cloned();
         let token_status = div()
             .id("token-status")
@@ -79,8 +82,7 @@ impl MocApp {
                     .child(if self.scanning {
                         "Đang dò thiết bị…".to_string()
                     } else {
-                        let valid = self.identities.iter().filter(|i| i.cert.is_valid_now()).count();
-                        match (valid, self.identities.len()) {
+                        match (valid_certs, self.identities.len()) {
                             (0, 0) => "Chưa thấy chứng thư".to_string(),
                             (0, _) => "Chứng thư đều đã hết hạn".to_string(),
                             (v, _) => format!("{v} chứng thư còn hiệu lực"),
@@ -143,11 +145,21 @@ impl MocApp {
                     .px(px(10.))
                     .pt(px(8.))
                     .child(nav(self, "nav-sign", "Ký tài liệu", "pen", Page::Sign, Some(self.docs.len()), cx))
-                    .child(nav(self, "nav-certs", "Chứng thư số", "cert", Page::Certs, Some(self.identities.len()), cx))
                     .child(nav(self, "nav-history", "Lịch sử ký", "clock", Page::History, None, cx))
-                    .child(nav(self, "nav-settings", "Cài đặt", "sliders", Page::Settings, None, cx)),
+                    .child(nav(self, "nav-certs", "Chứng thư số", "cert", Page::Certs, Some(valid_certs), cx)),
             )
             .child(div().flex_1())
+            .child(
+                // Tiện ích ít dùng: để ở đáy, tách khỏi việc chính.
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .px(px(10.))
+                    .pb(px(8.))
+                    .child(nav(self, "nav-help", "Hướng dẫn", "book", Page::Help, None, cx))
+                    .child(nav(self, "nav-settings", "Cài đặt", "sliders", Page::Settings, None, cx)),
+            )
             .child(token_status)
     }
 }

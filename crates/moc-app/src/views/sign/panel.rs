@@ -13,8 +13,10 @@ impl MocApp {
         let pending = self.pending_count();
         let signing = self.signing;
         let timestamp = self.settings.timestamp;
+        let ltv = self.settings.ltv;
         let tsa_label = self.tsa_label();
         let footer = match (self.settings.pdf_format, timestamp) {
+            (PdfFormat::Pades, true) if self.settings.ltv => "PAdES B-LT · CAdES-T · SHA-256",
             (PdfFormat::Pades, true) => "PAdES B-T · CAdES-T · SHA-256",
             (PdfFormat::Pades, false) => "PAdES B-B · CAdES-BES · SHA-256",
             (PdfFormat::Pkcs7, true) => "PKCS#7 + dấu thời gian · SHA-256",
@@ -167,7 +169,10 @@ impl MocApp {
         };
         let view_page = self.current_doc().map(|d| d.view_page).unwrap_or(0);
 
-        let label = if signing {
+        let blocked = self.update_blocks_signing() && !signing && pending > 0;
+        let label = if blocked {
+            "Cập nhật để tiếp tục ký".to_string()
+        } else if signing {
             format!("Đang ký {}/{}…", self.sign_progress.0 + 1, self.sign_progress.1)
         } else if pending == 0 {
             "Đã ký xong".into()
@@ -300,6 +305,32 @@ impl MocApp {
                                     } else {
                                         "Tắt: thời điểm ký lấy theo đồng hồ máy này.".to_string()
                                     })),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .pt(px(6.))
+                                    .child(ui::section_label("Kiểm tra dài hạn (B-LT)"))
+                                    .child(ui::toggle("ltv-toggle", ltv).on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            this.set_ltv(!ltv, cx);
+                                        },
+                                    ))),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .gap(px(8.))
+                                    .text_size(px(12.))
+                                    .text_color(t::ink2())
+                                    .child(icon("shield", 15., t::ink3()))
+                                    .child(div().flex_1().min_w_0().child(if ltv {
+                                        "Nhúng OCSP/CRL của CA vào PDF để kiểm tra được lâu dài. Cần kết nối mạng."
+                                    } else {
+                                        "Tắt: người nhận cần mạng để kiểm tra trạng thái thu hồi."
+                                    })),
                             ),
                     ),
             )
@@ -314,7 +345,13 @@ impl MocApp {
                     .child(
                         button("sign", label)
                             .primary()
-                            .icon(if pending == 0 { "check" } else { "pen" })
+                            .icon(if blocked {
+                                "refresh"
+                            } else if pending == 0 {
+                                "check"
+                            } else {
+                                "pen"
+                            })
                             .full()
                             .disabled(signing || pending == 0)
                             .build()

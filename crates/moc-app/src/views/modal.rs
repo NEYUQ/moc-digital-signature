@@ -1,4 +1,4 @@
-//! Hộp thoại: nhập PIN/mật khẩu, chọn chứng thư.
+//! Hộp thoại: nhập PIN/mật khẩu, chọn chứng thư, yêu cầu cập nhật.
 
 use crate::state::{MocApp, Modal, SecretPurpose};
 use crate::theme as t;
@@ -10,6 +10,7 @@ impl MocApp {
         let modal = self.modal.as_ref()?;
         let content: AnyElement = match modal {
             Modal::PickCert => self.render_cert_picker(cx).into_any_element(),
+            Modal::UpdateRequired => self.render_update_required(cx).into_any_element(),
             Modal::Secret { purpose, error } => {
                 let (title, prompt, action) = match purpose {
                     SecretPurpose::Sign => {
@@ -17,13 +18,22 @@ impl MocApp {
                         ("Xác thực để ký", p, "Ký ngay")
                     }
                     SecretPurpose::AddPfx(_) => ("Mở tệp PFX", "Mật khẩu tệp PFX", "Mở"),
+                    SecretPurpose::PdfPassword(_) => ("Mở PDF có mật khẩu", "Mật khẩu PDF", "Mở"),
+                };
+                let note = match purpose {
+                    SecretPurpose::PdfPassword(_) => {
+                        "Nhập mật khẩu mở tệp, hoặc mật khẩu chủ sở hữu nếu tệp cấm thêm chữ ký. Tệp đã ký vẫn giữ nguyên mật khẩu như tệp gốc; Mộc chỉ giữ mật khẩu trong lúc ứng dụng đang mở."
+                    }
+                    _ => "Mã PIN chỉ dùng cho phiên ký này, Mộc không lưu lại.",
                 };
                 let sub = match purpose {
                     SecretPurpose::Sign => self
                         .current_identity()
                         .map(|i| format!("{} · {}", i.cert.subject_cn, i.source.detail()))
                         .unwrap_or_default(),
-                    SecretPurpose::AddPfx(p) => p.display().to_string(),
+                    SecretPurpose::AddPfx(p) | SecretPurpose::PdfPassword(p) => {
+                        p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+                    }
                 };
                 div()
                     .w(px(400.))
@@ -79,12 +89,7 @@ impl MocApp {
                                     .child(icon("alert", 15., t::danger()))
                                     .child(e)
                             }))
-                            .child(
-                                div()
-                                    .text_size(px(11.5))
-                                    .text_color(t::ink3())
-                                    .child("Mã PIN chỉ dùng cho phiên ký này, Mộc không lưu lại."),
-                            ),
+                            .child(div().text_size(px(11.5)).text_color(t::ink3()).child(note)),
                     )
                     .child(
                         div()
@@ -142,6 +147,75 @@ impl MocApp {
                 )
                 .into_any_element(),
         )
+    }
+
+    fn render_update_required(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let installing = self.update_installing;
+        div()
+            .w(px(420.))
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .p(px(22.))
+                    .flex()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .size(px(36.))
+                            .flex_none()
+                            .rounded(px(9.))
+                            .bg(t::seal_soft())
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(icon("refresh", 18., t::seal())),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .min_w_0()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .text_size(px(15.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child("Cần cập nhật Mộc để tiếp tục ký"),
+                            )
+                            .child(div().text_size(px(12.5)).text_color(t::ink2()).child(
+                                "Nhà phát hành đã đánh dấu bản mới là bắt buộc, thường vì sửa lỗi ảnh hưởng tới chữ ký. \
+                                 Bạn vẫn xem được lịch sử, chứng thư và cài đặt; việc ký sẽ mở lại sau khi cập nhật.",
+                            ))
+                            .child(
+                                div()
+                                    .text_size(px(11.5))
+                                    .text_color(t::ink3())
+                                    .child("Cập nhật qua Microsoft Store. Mộc sẽ đóng trong lúc cài — mở lại khi xong."),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .px(px(22.))
+                    .py(px(14.))
+                    .bg(t::app_bg())
+                    .border_t_1()
+                    .border_color(t::border())
+                    .rounded_b(px(12.))
+                    .child(button("update-later", "Để sau").build().on_click(cx.listener(|this, _, _, cx| this.close_modal(cx))))
+                    .child(
+                        button("update-now", if installing { "Đang mở Store…" } else { "Cập nhật ngay" })
+                            .primary()
+                            .icon("refresh")
+                            .disabled(installing)
+                            .build()
+                            .on_click(cx.listener(|this, _, window, cx| this.install_update(window, cx))),
+                    ),
+            )
     }
 
     pub(crate) fn render_cert_picker(&mut self, cx: &mut Context<Self>) -> impl IntoElement {

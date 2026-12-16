@@ -8,7 +8,7 @@
 //! | [`x509`]    | Đọc chứng thư, nhận diện CA Việt Nam |
 //! | [`keystore`]| Nguồn khoá: kho Windows, PKCS#11 (USB Token), PFX |
 //! | [`cms`]     | CMS/CAdES, dấu thời gian RFC 3161 |
-//! | [`pdf`]     | PAdES: incremental update, con dấu tiếng Việt, xem trước |
+//! | [`pdf`]     | PAdES B-B/B-T/B-LT: incremental update, con dấu tiếng Việt, PDF có mật khẩu, xem trước |
 //! | [`config`]  | Cài đặt và lịch sử |
 //!
 //! Luồng ký: [`keystore::discover`] → [`keystore::open`] → [`sign_file`].
@@ -25,5 +25,5 @@ pub mod x509;
 pub use config::{HistoryEntry, Settings};
 pub use job::{SignOutcome, is_pdf, output_path, sign_file};
 pub use keystore::{Identity, KeySource, RawSigner, SourceKind};
-pub use pdf::{PdfFormat, PdfInfo, PdfSignOptions, StampPlacement};
+pub use pdf::{LtvReport, PasswordError, PdfFormat, PdfInfo, PdfSignOptions, StampPlacement};
 pub use x509::{CertInfo, KeyAlgorithm, Vendor};

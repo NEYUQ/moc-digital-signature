@@ -4,7 +4,7 @@ mod history;
 mod settings;
 
 pub use history::{HistoryEntry, append_history, clear_history, load_history};
-pub use settings::{PfxEntry, Settings};
+pub use settings::{PfxEntry, Settings, TsaEntry};
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;

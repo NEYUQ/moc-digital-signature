@@ -18,7 +18,8 @@ impl MocApp {
             ),
             Page::Certs => ("Chứng thư số", "USB Token, kho chứng thư Windows và tệp PFX".into()),
             Page::History => ("Lịch sử ký", format!("{} lần ký gần nhất", self.history.len())),
-            Page::Settings => ("Cài đặt", "Đầu ra, thông tin mặc định và thư viện token".into()),
+            Page::Settings => ("Cài đặt", "Đầu ra, dấu thời gian, kiểm tra dài hạn và thư viện token".into()),
+            Page::Help => ("Hướng dẫn", "Mộc làm được gì và cách dùng".into()),
         };
         let maximized = window.is_maximized();
         let ctl = |id: &'static str, ic: &'static str, area: WindowControlArea, close: bool| {

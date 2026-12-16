@@ -6,14 +6,16 @@ mod model;
 mod notify;
 mod signing;
 mod stamp;
+mod update;
 
 pub use model::*;
+pub use update::UpdateState;
 
 use crate::ui::TextInput;
 use gpui::{App, AppContext, Context, Entity, PathPromptOptions, Window};
 use moc_core::config::{self};
 use moc_core::keystore::pkcs11::Pkcs11Library;
-use moc_core::{HistoryEntry, Identity, PdfFormat, Settings};
+use moc_core::{HistoryEntry, Identity, PdfFormat, Settings, Vendor};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -49,10 +51,22 @@ pub struct MocApp {
     pub contact: Entity<TextInput>,
     pub suffix: Entity<TextInput>,
     pub tsa_url: Entity<TextInput>,
+    pub new_tsa_name: Entity<TextInput>,
+    pub new_tsa_url: Entity<TextInput>,
+    /// Nhà cung cấp đang chọn để đặt quy tắc TSA (trang Cài đặt).
+    pub rule_vendor: Option<Vendor>,
+    /// TSA đang được thử kết nối.
+    pub tsa_probe: Option<String>,
     pub secret: Entity<TextInput>,
 
     pub history: Vec<HistoryEntry>,
     pub detected_libs: Vec<Pkcs11Library>,
+
+    /// Bản cập nhật trên Microsoft Store (xem `update.rs`).
+    pub update: UpdateState,
+    pub update_installing: bool,
+    /// Người dùng đã ẩn thông báo bản không bắt buộc (trong phiên này).
+    pub update_dismissed: bool,
 }
 
 impl MocApp {
@@ -72,8 +86,11 @@ impl MocApp {
         let contact = mk(cx, "Email hoặc số điện thoại", &settings.contact);
         let suffix = mk(cx, "_signed", &settings.output_suffix);
         let tsa_url = mk(cx, "http://…", &settings.tsa_url);
+        let new_tsa_name = mk(cx, "Tên gợi nhớ", "");
+        let new_tsa_url = mk(cx, "http://tsa.vi-du.vn", "");
         let secret = cx.new(|cx| TextInput::new(cx, "••••••").masked());
 
+        let update = Self::initial_update_state(&settings);
         let mut app = Self {
             page: Page::Sign,
             visible_stamp: settings.visible_stamp,
@@ -100,12 +117,20 @@ impl MocApp {
             contact,
             suffix,
             tsa_url,
+            new_tsa_name,
+            new_tsa_url,
+            rule_vendor: None,
+            tsa_probe: None,
             secret,
             history: config::load_history(),
             detected_libs: Vec::new(),
+            update,
+            update_installing: false,
+            update_dismissed: false,
         };
         app.stamp_pos = app.preset_pos(Corner::BottomRight, None);
         app.rescan(cx);
+        app.start_update_checks(cx);
         // Tệp truyền qua dòng lệnh (Open with… / kéo thả lên biểu tượng).
         let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).filter(|p| p.is_file()).collect();
         if !args.is_empty() {
@@ -146,14 +171,127 @@ impl MocApp {
         cx.notify();
     }
 
-    /// Tên máy chủ TSA đang dùng, để hiển thị gọn.
+    /// Tên máy chủ TSA sẽ dùng cho chứng thư đang chọn, để hiển thị gọn.
     pub fn tsa_label(&self) -> String {
-        let url = self.settings.tsa_url.trim();
-        moc_core::cms::TSA_PRESETS
-            .iter()
-            .find(|(_, u)| *u == url)
-            .map(|(n, _)| n.to_string())
-            .unwrap_or_else(|| url.trim_start_matches("https://").trim_start_matches("http://").to_string())
+        let mut s = self.settings.clone();
+        s.timestamp = true;
+        match self.current_identity() {
+            Some(id) => {
+                let url = s.tsa_for(&id.cert).unwrap_or_default();
+                let name = s.tsa_name(&url);
+                if s.tsa_by_vendor && s.vendor_rule(id.cert.vendor).is_some() {
+                    format!("{name} (theo nhà cung cấp {})", id.cert.vendor.short())
+                } else {
+                    name
+                }
+            }
+            None => s.tsa_name(&s.tsa_url),
+        }
+    }
+
+    pub fn set_tsa_by_vendor(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.settings.tsa_by_vendor = on;
+        self.sync_settings(cx);
+        cx.notify();
+    }
+
+    pub fn set_ltv(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.settings.ltv = on;
+        self.sync_settings(cx);
+        cx.notify();
+    }
+
+    /// Thêm TSA từ hai ô nhập ở trang Cài đặt.
+    pub fn add_custom_tsa(&mut self, cx: &mut Context<Self>) {
+        let url = self.new_tsa_url.read(cx).text().trim().to_string();
+        let name = self.new_tsa_name.read(cx).text().trim().to_string();
+        if !(url.starts_with("http://") || url.starts_with("https://")) || url.len() < 12 {
+            self.toast(
+                ToastKind::Error,
+                "Địa chỉ TSA chưa đúng",
+                Some("Địa chỉ phải bắt đầu bằng http:// hoặc https://".into()),
+                None,
+                cx,
+            );
+            return;
+        }
+        let name = if name.is_empty() { self.settings.tsa_name(&url) } else { name };
+        self.settings.custom_tsa.retain(|e| e.url != url);
+        self.settings.custom_tsa.push(config::TsaEntry { name, url });
+        self.new_tsa_name.update(cx, |i, cx| i.set_text("", cx));
+        self.new_tsa_url.update(cx, |i, cx| i.set_text("", cx));
+        self.sync_settings(cx);
+        cx.notify();
+    }
+
+    pub fn remove_custom_tsa(&mut self, url: &str, cx: &mut Context<Self>) {
+        self.settings.custom_tsa.retain(|e| e.url != url);
+        self.settings.vendor_tsa.retain(|_, u| u != url);
+        self.sync_settings(cx);
+        cx.notify();
+    }
+
+    pub fn set_vendor_rule(&mut self, vendor: Vendor, url: Option<String>, cx: &mut Context<Self>) {
+        match url {
+            Some(u) => {
+                self.settings.vendor_tsa.insert(vendor, u);
+            }
+            None => {
+                self.settings.vendor_tsa.remove(&vendor);
+            }
+        }
+        self.rule_vendor = None;
+        self.sync_settings(cx);
+        cx.notify();
+    }
+
+    /// Thử xin dấu thời gian từ một TSA và báo kết quả.
+    pub fn probe_tsa(&mut self, url: String, cx: &mut Context<Self>) {
+        if self.tsa_probe.is_some() {
+            return;
+        }
+        self.tsa_probe = Some(url.clone());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let u = url.clone();
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    let t0 = std::time::Instant::now();
+                    moc_core::cms::timestamp::request(&u, b"moc tsa probe").map(|ts| (ts, t0.elapsed()))
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                this.tsa_probe = None;
+                let name = this.settings.tsa_name(&url);
+                match res {
+                    Ok((ts, dt)) => this.toast(
+                        ToastKind::Ok,
+                        format!("{name} trả lời tốt"),
+                        Some(
+                            format!(
+                                "Thời điểm máy chủ: {} · {} ms",
+                                ts.time.with_timezone(&chrono::Local).format("%d/%m/%Y %H:%M:%S"),
+                                dt.as_millis()
+                            )
+                            .into(),
+                        ),
+                        None,
+                        cx,
+                    ),
+                    Err(e) => this.toast(
+                        ToastKind::Error,
+                        format!("{name} không dùng được"),
+                        Some(format!("{e:#}").into()),
+                        None,
+                        cx,
+                    ),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     pub fn pick_output_dir(&mut self, window: &mut Window, cx: &mut Context<Self>) {

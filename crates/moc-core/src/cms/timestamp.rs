@@ -6,6 +6,7 @@
 //! trước thời điểm TSA xác nhận, kể cả khi chứng thư hết hạn về sau.
 
 use crate::asn1::{self, Tlv, octet_string, oid, seq, tag, tlv};
+use crate::x509::Vendor;
 use anyhow::{Context, Result, anyhow, bail};
 use chrono::{DateTime, Utc};
 use sha2::{Digest, Sha256};
@@ -23,6 +24,15 @@ pub const TSA_PRESETS: &[(&str, &str)] = &[
     ("Sectigo", "http://timestamp.sectigo.com"),
     ("GlobalSign", "http://timestamp.globalsign.com/tsa/r6advanced1"),
 ];
+
+/// TSA nên dùng cho chứng thư của từng nhà cung cấp (chỉ ghi những máy
+/// chủ đã thử chạy được). Người dùng bổ sung/ghi đè trong Cài đặt.
+pub const VENDOR_TSA: &[(Vendor, &str)] = &[(Vendor::Vgca, "http://tsa.ca.gov.vn")];
+
+/// TSA mặc định cho chứng thư của nhà cung cấp `v`, nếu Mộc biết.
+pub fn tsa_for_vendor(v: Vendor) -> Option<&'static str> {
+    VENDOR_TSA.iter().find(|(x, _)| *x == v).map(|(_, u)| *u)
+}
 
 /// Kết quả xin dấu thời gian.
 #[derive(Clone, Debug)]

@@ -2,8 +2,10 @@
 
 mod certificate;
 mod chain;
+pub mod revocation;
 mod vendor;
 
 pub use certificate::*;
 pub use chain::complete_chain;
+pub(crate) use chain::pkcs7_certs;
 pub use vendor::Vendor;

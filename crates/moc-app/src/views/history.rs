@@ -86,6 +86,15 @@ impl MocApp {
                                             .child(ui::icon("clock", 12., t::ok()))
                                             .child("TSA"),
                                     )
+                                })
+                                .when(h.ltv.is_some(), |d| {
+                                    let full = h.ltv == Some(true);
+                                    let c = if full { t::ok() } else { t::warn() };
+                                    d.child(div().text_size(px(12.)).text_color(c).child(if full {
+                                        "B-LT"
+                                    } else {
+                                        "B-LT thiếu"
+                                    }))
                                 }),
                         ),
                 )

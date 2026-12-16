@@ -17,6 +17,9 @@ pub struct HistoryEntry {
     /// Thời điểm do máy chủ TSA xác nhận, nếu có đóng dấu thời gian.
     #[serde(default)]
     pub timestamp: Option<DateTime<Utc>>,
+    /// PAdES B-LT: `Some(true)` đủ dữ liệu thu hồi, `Some(false)` thiếu một phần.
+    #[serde(default)]
+    pub ltv: Option<bool>,
 }
 
 pub fn load_history() -> Vec<HistoryEntry> {

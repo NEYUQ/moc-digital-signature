@@ -45,14 +45,15 @@ pub fn sign_file(
 ) -> Result<SignOutcome> {
     let bytes = std::fs::read(input).with_context(|| format!("không đọc được {}", input.display()))?;
     let out = output_path(input, settings);
-    let (signed, ts) = if is_pdf(input) {
+    let (signed, ts, ltv) = if is_pdf(input) {
         let r = pdf::sign_pdf(&bytes, identity, signer, pdf_options)?;
-        (r.bytes, r.timestamp)
+        (r.bytes, r.timestamp, r.ltv)
     } else {
-        detached::sign_detached(&bytes, identity, signer, pdf_options.tsa_url.as_deref())?
+        let (b, ts) = detached::sign_detached(&bytes, identity, signer, pdf_options.tsa_url.as_deref())?;
+        (b, ts, None)
     };
     std::fs::write(&out, signed).with_context(|| format!("không ghi được {}", out.display()))?;
-    Ok(SignOutcome { output: out, timestamp: ts.map(|t| t.time) })
+    Ok(SignOutcome { output: out, timestamp: ts.map(|t| t.time), ltv })
 }
 
 /// Kết quả ký một tệp.
@@ -61,4 +62,6 @@ pub struct SignOutcome {
     pub output: PathBuf,
     /// Thời điểm do máy chủ TSA xác nhận (nếu có đóng dấu thời gian).
     pub timestamp: Option<DateTime<Utc>>,
+    /// Kết quả nhúng dữ liệu thu hồi (PDF, khi bật B-LT).
+    pub ltv: Option<pdf::LtvReport>,
 }

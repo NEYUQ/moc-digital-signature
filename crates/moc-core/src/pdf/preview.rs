@@ -24,7 +24,7 @@ pub struct RenderedPage {
     pub height: f32,
 }
 
-pub fn render_page(path: &Path, page: u32, width_px: u32) -> Result<RenderedPage> {
+pub fn render_page(path: &Path, page: u32, width_px: u32, password: Option<&str>) -> Result<RenderedPage> {
     unsafe {
         let _ = RoInitialize(RO_INIT_MULTITHREADED);
     }
@@ -34,7 +34,11 @@ pub fn render_page(path: &Path, page: u32, width_px: u32) -> Result<RenderedPage
         p = stripped.to_string();
     }
     let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(p))?.join()?;
-    let doc = PdfDocument::LoadFromFileAsync(&file)?.join().context("Windows không mở được PDF")?;
+    let doc = match password.filter(|p| !p.is_empty()) {
+        Some(pw) => PdfDocument::LoadFromFileWithPasswordAsync(&file, &HSTRING::from(pw))?.join(),
+        None => PdfDocument::LoadFromFileAsync(&file)?.join(),
+    }
+    .context("Windows không mở được PDF")?;
     let page_count = doc.PageCount()?;
     let pg = doc.GetPage(page.min(page_count.saturating_sub(1)))?;
     let size = pg.Size()?;
@@ -59,18 +63,33 @@ pub fn render_page(path: &Path, page: u32, width_px: u32) -> Result<RenderedPage
 pub const WORKER_FLAG: &str = "--render-page";
 
 /// Vẽ trang trong tiến trình con `exe WORKER_FLAG <tệp> <trang> <rộng>`.
-pub fn render_page_isolated(exe: &Path, path: &Path, page: u32, width_px: u32) -> Result<RenderedPage> {
+/// Mật khẩu PDF (nếu có) gửi qua stdin — không lộ trên dòng lệnh.
+pub fn render_page_isolated(
+    exe: &Path,
+    path: &Path,
+    page: u32,
+    width_px: u32,
+    password: Option<&str>,
+) -> Result<RenderedPage> {
+    use std::io::Write;
     use std::os::windows::process::CommandExt;
+    use std::process::Stdio;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let out = std::process::Command::new(exe)
+    let mut child = std::process::Command::new(exe)
         .arg(WORKER_FLAG)
         .arg(path)
         .arg(page.to_string())
         .arg(width_px.to_string())
-        .stdin(std::process::Stdio::null())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .creation_flags(CREATE_NO_WINDOW)
-        .output()
+        .spawn()
         .context("không chạy được tiến trình vẽ trang")?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(password.unwrap_or("").as_bytes());
+    } // đóng stdin → tiến trình con đọc hết
+    let out = child.wait_with_output().context("tiến trình vẽ trang lỗi")?;
     if !out.status.success() {
         let msg = String::from_utf8_lossy(&out.stderr).trim().to_string();
         anyhow::bail!("{}", if msg.is_empty() { "tiến trình vẽ trang lỗi".into() } else { msg });
@@ -86,7 +105,10 @@ pub fn run_worker(args: &[String]) -> Option<i32> {
         return None;
     }
     let res = (|| -> Result<Vec<u8>> {
-        let r = render_page(Path::new(path), page.parse()?, width.parse()?)?;
+        use std::io::Read;
+        let mut password = String::new();
+        let _ = std::io::stdin().read_to_string(&mut password);
+        let r = render_page(Path::new(path), page.parse()?, width.parse()?, Some(&password))?;
         Ok(encode(&r))
     })();
     Some(match res {
