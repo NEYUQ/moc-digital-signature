@@ -20,6 +20,16 @@ impl MocApp {
             cx.notify();
             return;
         }
+        if self.scanning {
+            self.toast(
+                ToastKind::Error,
+                "Đang kiểm tra chứng thư",
+                Some("Vui lòng đợi kiểm tra xong rồi ký lại.".into()),
+                None,
+                cx,
+            );
+            return;
+        }
         let Some(identity) = self.current_identity().cloned() else {
             self.modal = Some(Modal::PickCert);
             cx.notify();
@@ -223,6 +233,7 @@ impl MocApp {
 
             this.update(cx, |this, cx| {
                 this.signing = false;
+                let retry_scan = failed > 0 || auth_error.is_some() || this.rescan_pending;
                 if !done.is_empty() {
                     config::append_history(&done);
                     this.history = config::load_history();
@@ -255,6 +266,9 @@ impl MocApp {
                         None,
                         cx,
                     );
+                }
+                if retry_scan {
+                    this.rescan(cx);
                 }
                 cx.notify();
             })

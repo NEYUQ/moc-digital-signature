@@ -162,7 +162,7 @@ impl MocApp {
                     .child(capability(
                         "usb",
                         "USB Token và tệp PFX",
-                        "VNPT, Viettel, BKAV, FPT, MISA, CA2, VGCA… qua kho chứng thư Windows (hộp thoại PIN của hãng) hoặc thư viện PKCS#11.",
+                        "VNPT, Viettel, BKAV, FPT, MISA, CA2, VGCA… qua kho chứng thư Windows (hộp thoại PIN của hãng) hoặc thư viện PKCS#11. Danh sách được dò lại định kỳ.",
                     ))
                     .child(capability(
                         "clock",
@@ -206,7 +206,7 @@ impl MocApp {
                     .child(step(
                         1,
                         "Cắm USB Token (hoặc thêm tệp PFX)",
-                        "Cài driver của nhà cung cấp trước. Mục Chứng thư số liệt kê mọi chứng thư ký được; bấm làm mới nếu vừa cắm token.",
+                        "Cài driver của nhà cung cấp trước. Danh sách chứng thư được dò lại khoảng 10 giây một lần; cũng có thể bấm Làm mới.",
                     ))
                     .child(step(
                         2,
@@ -265,7 +265,7 @@ impl MocApp {
                         "USB Token",
                         &[
                             "Mặc định Mộc ký qua kho chứng thư Windows — driver của hãng tự hiện hộp thoại PIN. Token chỉ có thư viện .dll, hoặc CSP cũ không ký được SHA-256: thêm thư viện PKCS#11 trong Cài đặt (Mộc tự dò ở System32 và thư mục cài đặt của hãng).",
-                            "Cùng một chứng thư thấy được qua cả hai đường thì chỉ hiện một lần; chọn đường ký trong mục Chứng thư số.",
+                            "Cùng một chứng thư thấy được qua cả hai đường thì chỉ hiện một lần; chọn đường ký trong mục Chứng thư số. Khi driver báo không tìm thấy khóa, chứng thư lưu trong Windows được loại khỏi danh sách.",
                         ],
                     ))
                     .child(topic(

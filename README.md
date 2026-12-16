@@ -72,6 +72,8 @@ Tệp cần mật khẩu hiện biểu tượng khoá trong danh sách — bấm
 
 Mộc tự dò thư viện PKCS#11 trong `C:\Windows\System32` và thư mục cài đặt của các hãng trong `Program Files` (VGCA, VNPT, Viettel…); chỉ nhận tệp có export `C_GetFunctionList`. Nếu không thấy, thêm thủ công trong **Cài đặt → USB Token**. Danh sách tên `.dll` trong [`keystore/pkcs11.rs`](crates/moc-core/src/keystore/pkcs11.rs) là *gợi ý để dò* — tên thật tuỳ phiên bản driver.
 
+Danh sách chứng thư được dò lại khoảng 10 giây một lần và có nút **Làm mới**. Với kho Windows, Mộc kiểm tra khóa không hỏi PIN và ẩn chứng thư khi driver báo không tìm thấy khóa; một số driver không cho biết chính xác trạng thái cho tới lúc ký.
+
 > Token mới cắm lần đầu thường hiện thành một ổ CD ảo chứa bộ cài driver của nhà cung cấp. Cần cài driver đó trước thì Windows mới thấy chứng thư.
 
 ## Cấu trúc

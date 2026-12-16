@@ -25,6 +25,7 @@ pub struct MocApp {
     pub identities: Vec<Identity>,
     pub warnings: Vec<String>,
     pub scanning: bool,
+    rescan_pending: bool,
     pub selected_identity: Option<String>,
 
     pub docs: Vec<Doc>,
@@ -99,6 +100,7 @@ impl MocApp {
             identities: Vec::new(),
             warnings: Vec::new(),
             scanning: false,
+            rescan_pending: false,
             docs: Vec::new(),
             selected_doc: None,
             previews: HashMap::new(),
@@ -130,6 +132,7 @@ impl MocApp {
         };
         app.stamp_pos = app.preset_pos(Corner::BottomRight, None);
         app.rescan(cx);
+        app.start_identity_checks(cx);
         app.start_update_checks(cx);
         // Tệp truyền qua dòng lệnh (Open with… / kéo thả lên biểu tượng).
         let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).filter(|p| p.is_file()).collect();

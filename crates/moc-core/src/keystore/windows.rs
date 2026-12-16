@@ -8,8 +8,12 @@
 use super::{Identity, KeySource, RawSigner, ecdsa_raw_to_der};
 use crate::x509::{CertInfo, KeyAlgorithm};
 use anyhow::{Context, Result, anyhow, bail};
+use windows::Win32::Foundation::{
+    NTE_BAD_KEYSET, NTE_SILENT_CONTEXT, NTE_UI_REQUIRED, SCARD_E_NO_READERS_AVAILABLE, SCARD_E_NO_SMARTCARD,
+    SCARD_E_READER_UNAVAILABLE, SCARD_W_REMOVED_CARD, STATUS_NOT_FOUND,
+};
 use windows::Win32::Security::Cryptography::*;
-use windows::core::{BOOL, PCWSTR, w};
+use windows::core::{BOOL, HRESULT, PCWSTR, w};
 
 pub(super) const ENCODING: CERT_QUERY_ENCODING_TYPE =
     CERT_QUERY_ENCODING_TYPE(X509_ASN_ENCODING.0 | PKCS_7_ASN_ENCODING.0);
@@ -81,6 +85,47 @@ fn is_hardware_provider(name: &str) -> bool {
     !n.is_empty() && !software.iter().any(|s| n.contains(s))
 }
 
+fn key_is_missing(code: HRESULT) -> bool {
+    code == NTE_BAD_KEYSET
+        || code == SCARD_E_NO_SMARTCARD
+        || code == SCARD_E_READER_UNAVAILABLE
+        || code == SCARD_E_NO_READERS_AVAILABLE
+        || code == SCARD_W_REMOVED_CARD
+        || code.0 == STATUS_NOT_FOUND.0
+}
+
+/// Chỉ loại khóa khi driver báo rõ không tìm thấy; lỗi yêu cầu PIN không
+/// chứng tỏ token đã rút. Không dùng handle được Windows lưu đệm.
+fn hardware_key_missing(ctx: *const CERT_CONTEXT) -> windows::core::Result<bool> {
+    unsafe {
+        let mut handle = HCRYPTPROV_OR_NCRYPT_KEY_HANDLE::default();
+        let mut spec = CERT_KEY_SPEC::default();
+        let mut must_free = BOOL::default();
+        match CryptAcquireCertificatePrivateKey(
+            ctx,
+            CRYPT_ACQUIRE_ALLOW_NCRYPT_KEY_FLAG | CRYPT_ACQUIRE_SILENT_FLAG,
+            None,
+            &mut handle,
+            Some(&mut spec),
+            Some(&mut must_free),
+        ) {
+            Ok(()) => {
+                if must_free.as_bool() {
+                    if spec == CERT_NCRYPT_KEY_SPEC {
+                        let _ = NCryptFreeObject(NCRYPT_HANDLE(handle.0));
+                    } else {
+                        let _ = CryptReleaseContext(handle.0, 0);
+                    }
+                }
+                Ok(false)
+            }
+            Err(e) if key_is_missing(e.code()) => Ok(true),
+            Err(e) if e.code() == NTE_SILENT_CONTEXT || e.code() == NTE_UI_REQUIRED => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+}
+
 pub(super) fn chain_of(ctx: *const CERT_CONTEXT, extra: Option<HCERTSTORE>) -> Vec<Vec<u8>> {
     let mut out = Vec::new();
     unsafe {
@@ -102,9 +147,10 @@ pub(super) fn chain_of(ctx: *const CERT_CONTEXT, extra: Option<HCERTSTORE>) -> V
 }
 
 /// Liệt kê các chứng thư có khoá bí mật trong kho Windows của người dùng.
-pub fn list_identities() -> Result<Vec<Identity>> {
+pub fn list_identities() -> Result<(Vec<Identity>, Vec<String>)> {
     let store = open_my()?;
     let mut out = Vec::new();
+    let mut warnings = Vec::new();
     let mut prev: *mut CERT_CONTEXT = std::ptr::null_mut();
     loop {
         prev = unsafe { CertEnumCertificatesInStore(store.0, Some(prev)) };
@@ -124,14 +170,24 @@ pub fn list_identities() -> Result<Vec<Identity>> {
         if !info.can_sign || info.self_signed {
             continue;
         }
-        let source = KeySource::WindowsStore {
-            thumbprint: info.thumbprint.clone(),
-            hardware: is_hardware_provider(&provider),
-            provider,
-        };
+        let hardware = is_hardware_provider(&provider);
+        if hardware {
+            match hardware_key_missing(prev) {
+                Ok(true) => continue,
+                Ok(false) => {}
+                Err(e) => {
+                    let warning = format!("Không kiểm tra được trạng thái khóa của {provider}: {e}");
+                    if !warnings.contains(&warning) {
+                        warnings.push(warning);
+                    }
+                }
+            }
+        }
+        let source = KeySource::WindowsStore { thumbprint: info.thumbprint.clone(), hardware, provider };
         out.push(Identity::new(info, chain_of(prev, None), source));
     }
-    Ok(out)
+
+    Ok((out, warnings))
 }
 
 fn find_by_thumbprint(store: &Store, thumbprint: &str) -> Result<Ctx> {
@@ -238,9 +294,25 @@ impl RawSigner for StoreSigner {
     fn algorithm(&self) -> KeyAlgorithm {
         self.alg
     }
+
     fn sign_sha256(&mut self, digest: &[u8; 32]) -> Result<Vec<u8>> {
         let store = open_my()?;
         let ctx = find_by_thumbprint(&store, &self.thumbprint)?;
         sign_with_context(ctx.0, self.alg, digest)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_key_errors_do_not_confuse_pin_prompts_with_removal() {
+        assert!(key_is_missing(HRESULT(STATUS_NOT_FOUND.0)));
+        assert!(key_is_missing(SCARD_E_NO_SMARTCARD));
+        assert!(key_is_missing(SCARD_W_REMOVED_CARD));
+        assert!(key_is_missing(NTE_BAD_KEYSET));
+        assert!(!key_is_missing(NTE_SILENT_CONTEXT));
+        assert!(!key_is_missing(NTE_UI_REQUIRED));
     }
 }

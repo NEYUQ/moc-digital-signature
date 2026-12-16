@@ -5,12 +5,36 @@ use gpui::{Context, PathPromptOptions, Window};
 use moc_core::Identity;
 use moc_core::config::PfxEntry;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+const RESCAN_INTERVAL: Duration = Duration::from_secs(10);
 
 impl MocApp {
+    pub(crate) fn start_identity_checks(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(RESCAN_INTERVAL).await;
+                if this
+                    .update(cx, |this, cx| {
+                        if !this.scanning && !this.signing && !matches!(this.modal, Some(Modal::Secret { .. })) {
+                            this.rescan(cx);
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
     pub fn rescan(&mut self, cx: &mut Context<Self>) {
-        if self.scanning {
+        if self.scanning || self.signing {
+            self.rescan_pending = true;
             return;
         }
+        self.rescan_pending = false;
         self.scanning = true;
         cx.notify();
         let settings = self.settings.clone();
@@ -36,6 +60,9 @@ impl MocApp {
                         .find(|i| i.cert.is_valid_now())
                         .or(this.identities.first())
                         .map(|i| i.id());
+                }
+                if this.rescan_pending {
+                    this.rescan(cx);
                 }
                 cx.notify();
             })

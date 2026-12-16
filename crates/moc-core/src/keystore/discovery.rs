@@ -17,7 +17,10 @@ pub fn discover(settings: &Settings) -> Discovery {
 
     #[cfg(windows)]
     match super::windows::list_identities() {
-        Ok(mut v) => identities.append(&mut v),
+        Ok((mut v, mut w)) => {
+            identities.append(&mut v);
+            warnings.append(&mut w);
+        }
         Err(e) => warnings.push(format!("Kho Windows: {e:#}")),
     }
 
