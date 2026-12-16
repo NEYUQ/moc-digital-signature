@@ -146,7 +146,7 @@ Thử giao diện cập nhật không cần Store: đặt biến môi trường 
 
 ## Quyền riêng tư
 
-Mộc không lưu mã PIN hay mật khẩu PDF. Ra mạng chỉ có: giá trị băm của chữ ký gửi tới máy chủ dấu thời gian (khi bật), số hiệu chứng thư gửi tới máy chủ OCSP và tải CRL công khai của CA (khi bật B-LT), yêu cầu tải chứng thư CA còn thiếu, và kiểm tra bản cập nhật với Microsoft Store. Nội dung tài liệu không rời khỏi máy.
+Chi tiết: [docs/PRIVACY.md](docs/PRIVACY.md). Mộc không lưu mã PIN hay mật khẩu PDF. Ra mạng chỉ có: giá trị băm của chữ ký gửi tới máy chủ dấu thời gian (khi bật), số hiệu chứng thư gửi tới máy chủ OCSP và tải CRL công khai của CA (khi bật B-LT), yêu cầu tải chứng thư CA còn thiếu, và kiểm tra bản cập nhật với Microsoft Store. Nội dung tài liệu không rời khỏi máy.
 
 ## Giới hạn
 
