@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Nhà cung cấp dịch vụ chứng thực chữ ký số (CA) tại Việt Nam.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Vendor {
     Vnpt,
     Viettel,
@@ -26,6 +26,25 @@ pub enum Vendor {
 }
 
 impl Vendor {
+    /// Mọi nhà cung cấp (trừ `Other`), theo thứ tự hiển thị.
+    pub const ALL: &'static [Vendor] = &[
+        Vendor::Vgca,
+        Vendor::Vnpt,
+        Vendor::Viettel,
+        Vendor::Bkav,
+        Vendor::Fpt,
+        Vendor::Misa,
+        Vendor::Ca2,
+        Vendor::NewCa,
+        Vendor::EasyCa,
+        Vendor::SafeCa,
+        Vendor::VinaCa,
+        Vendor::Cmc,
+        Vendor::TrustCa,
+        Vendor::Efy,
+        Vendor::SmartSign,
+    ];
+
     pub fn short(&self) -> &'static str {
         match self {
             Vendor::Vnpt => "VNPT-CA",

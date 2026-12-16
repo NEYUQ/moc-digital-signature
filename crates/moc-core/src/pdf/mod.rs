@@ -1,14 +1,17 @@
 //! Ký số PDF (PAdES).
 
 mod appearance;
+mod crypt;
 mod font;
 mod inspect;
+mod ltv;
 #[cfg(windows)]
 pub mod preview;
 mod serialize;
 mod sign;
 
-pub use inspect::{PageGeom, PdfInfo, inspect};
+pub use inspect::{PageGeom, PasswordError, PdfInfo, inspect, inspect_with_password};
+pub use ltv::LtvReport;
 pub use sign::{SignedPdf, sign_pdf};
 
 use chrono::{DateTime, Local};
@@ -36,6 +39,10 @@ pub struct PdfSignOptions {
     /// Máy chủ dấu thời gian RFC 3161; None = không đóng dấu thời gian.
     pub tsa_url: Option<String>,
     pub format: PdfFormat,
+    /// Nhúng OCSP/CRL vào `/DSS` — PAdES B-LT (cần mạng).
+    pub ltv: bool,
+    /// Mật khẩu mở tệp PDF (mật khẩu người dùng hoặc chủ sở hữu).
+    pub password: Option<String>,
 }
 
 /// Kiểu chữ ký nhúng trong PDF (khoá /SubFilter).

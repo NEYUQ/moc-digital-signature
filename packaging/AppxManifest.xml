@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Manifest MSIX cho Microsoft Store. scripts/package.ps1 thay $VERSION$.
+
+  TRƯỚC KHI NỘP LÊN STORE: thay 3 giá trị đánh dấu "PARTNER CENTER" bằng
+  thông tin ở Partner Center → app → Product management → Product identity:
+    Identity/@Name          = Package/Identity/Name
+    Identity/@Publisher     = Package/Identity/Publisher   (dạng CN=XXXXXXXX-XXXX-…)
+    PublisherDisplayName    = Package/Properties/PublisherDisplayName
+  và Properties/DisplayName phải trùng tên app đã đặt chỗ trên Store.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap rescap">
+
+  <!-- PARTNER CENTER: Name, Publisher -->
+  <Identity
+    Name="Moc.KySoTaiLieu"
+    Publisher="CN=Moc Dev"
+    Version="$VERSION$"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>Mộc — Ký số tài liệu</DisplayName>
+    <!-- PARTNER CENTER: PublisherDisplayName -->
+    <PublisherDisplayName>Mộc</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <!-- MinVersion 1903: moc.exe dùng icuuc.dll của Windows (có từ 10.0.18362). -->
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.18362.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="vi-VN" />
+  </Resources>
+
+  <Applications>
+    <Application Id="Moc" Executable="moc.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="Mộc"
+        Description="Ký số PDF và tài liệu bằng USB Token, chứng thư số VGCA hoặc tệp PFX."
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" ShortName="Mộc" />
+      </uap:VisualElements>
+
+      <Extensions>
+        <!-- "Mở bằng → Mộc" cho các loại tệp hay ký. moc.exe nhận đường dẫn qua dòng lệnh. -->
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="moc-documents">
+            <uap:DisplayName>Tài liệu ký bằng Mộc</uap:DisplayName>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.pdf</uap:FileType>
+              <uap:FileType>.docx</uap:FileType>
+              <uap:FileType>.xlsx</uap:FileType>
+              <uap:FileType>.xml</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <!-- TSA, OCSP/CRL, tải chứng thư CA qua AIA -->
+    <Capability Name="internetClient" />
+    <!-- App Win32: kho chứng thư Windows, DLL PKCS#11 của token, tiến trình con vẽ trang -->
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

@@ -116,6 +116,13 @@ pub struct RawCert {
     pub digital_signature: Option<bool>,
     /// Địa chỉ tải chứng thư cấp trên (AIA caIssuers).
     pub ca_issuers: Vec<String>,
+    /// Địa chỉ máy chủ OCSP (AIA ocsp).
+    pub ocsp: Vec<String>,
+    /// Địa chỉ tải danh sách thu hồi (CRL Distribution Points).
+    pub crl_urls: Vec<String>,
+    /// Khoá công khai (nội dung BIT STRING, bỏ byte số bit thừa) — để tính
+    /// issuerKeyHash trong yêu cầu OCSP.
+    pub public_key: Vec<u8>,
 }
 
 impl RawCert {
@@ -139,9 +146,12 @@ impl RawCert {
         let not_after = v.get(1).and_then(asn1::decode_time).ok_or_else(|| anyhow!("ngày sai"))?;
 
         let key = parse_spki(&spki)?;
+        let public_key = spki.children()?.get(1).and_then(|b| b.value.get(1..)).map(<[u8]>::to_vec).unwrap_or_default();
 
         let mut digital_signature = None;
         let mut ca_issuers = Vec::new();
+        let mut ocsp = Vec::new();
+        let mut crl_urls = Vec::new();
         for t in f {
             if t.tag == 0xA3 {
                 // [3] extensions
@@ -157,7 +167,16 @@ impl RawCert {
                         digital_signature = Some(ku & 0xC0 != 0);
                     }
                     if e.first().map(|o| o.oid_string()).as_deref() == Some(OID_AIA) {
-                        ca_issuers = parse_aia(e.last().unwrap().value).unwrap_or_default();
+                        let v = e.last().unwrap().value;
+                        ca_issuers = parse_aia(v, OID_CA_ISSUERS).unwrap_or_default();
+                        ocsp = parse_aia(v, OID_OCSP).unwrap_or_default();
+                    }
+                    if e.first().map(|o| o.oid_string()).as_deref() == Some(OID_CRL_DP) {
+                        let mut found = Vec::new();
+                        if let Ok(t) = asn1::parse(e.last().unwrap().value) {
+                            collect_uris(&t, &mut found);
+                        }
+                        crl_urls = found.into_iter().filter(|u| u.starts_with("http")).collect();
                     }
                 }
             }
@@ -172,26 +191,44 @@ impl RawCert {
             key,
             digital_signature,
             ca_issuers,
+            ocsp,
+            crl_urls,
+            public_key,
         })
     }
 }
 
 const OID_AIA: &str = "1.3.6.1.5.5.7.1.1";
 const OID_CA_ISSUERS: &str = "1.3.6.1.5.5.7.48.2";
+const OID_OCSP: &str = "1.3.6.1.5.5.7.48.1";
+const OID_CRL_DP: &str = "2.5.29.31";
 
-/// AuthorityInfoAccess → các URI caIssuers.
-fn parse_aia(ext_value: &[u8]) -> Result<Vec<String>> {
+/// AuthorityInfoAccess → các URI của một loại truy cập (caIssuers / ocsp).
+fn parse_aia(ext_value: &[u8], method: &str) -> Result<Vec<String>> {
     let mut out = Vec::new();
     for ad in asn1::parse(ext_value)?.children()? {
         let f = ad.children()?;
-        let is_ca_issuers = f.first().map(|o| o.oid_string()).as_deref() == Some(OID_CA_ISSUERS);
-        if let (true, Some(loc)) = (is_ca_issuers, f.get(1))
+        let matches = f.first().map(|o| o.oid_string()).as_deref() == Some(method);
+        if let (true, Some(loc)) = (matches, f.get(1))
             && loc.tag == 0x86
         {
             out.push(String::from_utf8_lossy(loc.value).into_owned());
         }
     }
     Ok(out)
+}
+
+/// Gom mọi GeneralName dạng URI ([6]) trong một cấu trúc lồng nhau.
+fn collect_uris(t: &Tlv, out: &mut Vec<String>) {
+    if t.tag == 0x86 {
+        out.push(String::from_utf8_lossy(t.value).into_owned());
+    } else if t.tag & 0x20 != 0
+        && let Ok(children) = t.children()
+    {
+        for c in &children {
+            collect_uris(c, out);
+        }
+    }
 }
 
 fn parse_spki(spki: &Tlv) -> Result<KeyAlgorithm> {

@@ -2,6 +2,18 @@
 
 Định dạng theo [Keep a Changelog](https://keepachangelog.com/vi/1.1.0/), phiên bản theo [SemVer](https://semver.org/lang/vi/).
 
+## [Chưa phát hành]
+
+### Thêm
+- PAdES B-LT: thu OCSP (dự phòng CRL) cho chuỗi người ký và chuỗi TSA, nhúng vào `/DSS`; dừng ký nếu chứng thư đã bị thu hồi. Lịch sử ghi trạng thái B-LT.
+- Ký PDF có mật khẩu (RC4, AES-128, AES-256; mật khẩu người dùng hoặc chủ sở hữu), giữ nguyên lớp bảo vệ; xem trước trang có mật khẩu.
+- Tự chọn TSA theo nhà cung cấp chứng thư (mặc định tắt; VGCA → TSA VGCA), quy tắc do người dùng đặt, TSA tự thêm, nút thử kết nối TSA.
+- Trang Hướng dẫn trong ứng dụng.
+- Phát hành qua Microsoft Store: gói MSIX (`scripts/package.ps1`, `packaging/AppxManifest.xml`, logo), mở tệp bằng Mộc từ Explorer.
+- Bản cập nhật bắt buộc qua Store: tạm ngừng ký (vẫn xem được), nhớ trạng thái khi mất mạng; bản không bắt buộc chỉ nhắc.
+- `moc-cli`: `--ltv`/`--no-ltv`, `--tsa-auto`, `--pdf-password-env`, `inspect --password-env`, lệnh `revocation`.
+- `scripts/verify.py`: kiểm `/DSS` bằng OpenSSL, tuỳ chọn `--password`.
+
 ## [0.2.0] — 2026-12-16
 
 ### Thêm

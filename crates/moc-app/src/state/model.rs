@@ -1,7 +1,7 @@
 //! Kiểu dữ liệu của trạng thái giao diện.
 
 use gpui::{Image, Pixels, Point, SharedString};
-use moc_core::PdfInfo;
+use moc_core::{PasswordError, PdfInfo};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -16,6 +16,7 @@ pub enum Page {
     Certs,
     History,
     Settings,
+    Help,
 }
 
 #[derive(Clone, PartialEq)]
@@ -36,11 +37,20 @@ pub struct Doc {
     pub status: DocStatus,
     /// Trang đang xem (0-based).
     pub view_page: usize,
+    /// Mật khẩu mở PDF (chỉ giữ trong bộ nhớ, không lưu xuống đĩa).
+    pub password: Option<String>,
+    /// PDF cần mật khẩu: chưa nhập / nhập sai / cần mật khẩu chủ sở hữu.
+    pub lock: Option<PasswordError>,
 }
 
 impl Doc {
     pub fn page_count(&self) -> usize {
         self.info.as_ref().map(|i| i.pages.len()).unwrap_or(0)
+    }
+
+    /// Chưa mở được nội dung (thiếu hoặc sai mật khẩu).
+    pub fn is_locked(&self) -> bool {
+        matches!(self.lock, Some(PasswordError::Required | PasswordError::Incorrect))
     }
 }
 
@@ -70,11 +80,18 @@ pub struct PreviewImage {
 pub enum SecretPurpose {
     Sign,
     AddPfx(PathBuf),
+    /// Mật khẩu mở một tệp PDF.
+    PdfPassword(PathBuf),
 }
 
 pub enum Modal {
     PickCert,
-    Secret { purpose: SecretPurpose, error: Option<String> },
+    /// Có bản cập nhật bắt buộc: chưa cập nhật thì không ký được.
+    UpdateRequired,
+    Secret {
+        purpose: SecretPurpose,
+        error: Option<String>,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq)]

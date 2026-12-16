@@ -4,12 +4,13 @@
 
 use super::appearance::{StampText, placement_rect, stamp_content};
 use super::font::{FontFace, FontUse};
-use super::inspect::{count_signatures, load, page_geom};
-use super::serialize::{Writer, find_startxref, fmt_num, group_runs, header_offset, pdf_date, text_string, write_obj};
+use super::inspect::{PasswordError, count_signatures, load, page_geom};
+use super::ltv::{self, LtvReport};
+use super::serialize::{Update, fmt_num, header_offset, pdf_date, text_string};
 use super::{PdfFormat, PdfSignOptions};
 use crate::cms::{self, CmsParams};
 use crate::keystore::{Identity, RawSigner};
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, anyhow, bail};
 use lopdf::{Dictionary, Object, ObjectId};
 use sha2::{Digest, Sha256};
 
@@ -22,6 +23,8 @@ pub(crate) fn reserve_for(identity: &Identity, with_timestamp: bool) -> usize {
 pub struct SignedPdf {
     pub bytes: Vec<u8>,
     pub timestamp: Option<cms::TimeStamp>,
+    /// Kết quả nhúng dữ liệu thu hồi (khi bật PAdES B-LT).
+    pub ltv: Option<LtvReport>,
 }
 
 pub fn sign_pdf(
@@ -30,23 +33,27 @@ pub fn sign_pdf(
     signer: &mut dyn RawSigner,
     opts: &PdfSignOptions,
 ) -> Result<SignedPdf> {
-    let doc = load(bytes)?;
+    let password = opts.password.as_deref();
+    let loaded = load(bytes, password)?;
+    if let Some(e) = &loaded.enc
+        && !e.may_sign()
+    {
+        return Err(anyhow!(PasswordError::Restricted));
+    }
+    let doc = &loaded.doc;
     // Byte thừa trước `%PDF-`: tệp chưa có chữ ký thì bỏ đi để vị trí trong
     // tệp khớp với vị trí thật; đã có chữ ký thì giữ nguyên (cắt sẽ làm hỏng
     // chữ ký cũ) và ghi vị trí mới theo cùng cách tính với tệp gốc.
     let header = header_offset(bytes);
-    let (bytes, base) = if header > 0 && count_signatures(&doc) == 0 { (&bytes[header..], 0) } else { (bytes, header) };
-    let prev = find_startxref(bytes)?;
-    let prev_is_table = bytes
-        .get(prev + base..)
-        .map(|s| {
-            let s: Vec<u8> = s.iter().copied().skip_while(|b| b.is_ascii_whitespace()).take(4).collect();
-            s == b"xref"
-        })
-        .unwrap_or(true);
+    let (bytes, base) = if header > 0 && count_signatures(doc) == 0 { (&bytes[header..], 0) } else { (bytes, header) };
 
-    let root_id = doc.trailer.get(b"Root")?.as_reference().context("trailer thiếu /Root")?;
-    let size = doc.trailer.get(b"Size").and_then(|o| o.as_i64()).unwrap_or(0).max(doc.max_id as i64 + 1) as u32;
+    // B-LT: hỏi OCSP/CRL cho chuỗi người ký trước khi ký — chứng thư đã bị
+    // thu hồi thì dừng ở đây.
+    let signer_vd = if opts.ltv { Some(ltv::signer_data(identity)?) } else { None };
+
+    let mut up = Update::new(bytes, base, &loaded)?;
+    let root_id = up.root_id;
+    let w = &mut up.w;
 
     let pages = doc.get_pages();
     if pages.is_empty() {
@@ -55,12 +62,7 @@ pub fn sign_pdf(
     let page_index = opts.stamp.map(|s| s.page).unwrap_or(0).min(pages.len() - 1);
     let page_id: ObjectId = *pages.values().nth(page_index).unwrap();
     let mut page = doc.get_object(page_id)?.as_dict()?.clone();
-    let geom = page_geom(&doc, &page);
-
-    let mut w = Writer { out: bytes.to_vec(), xref: Vec::new(), next_id: size, base };
-    if !w.out.ends_with(b"\n") {
-        w.out.push(b'\n');
-    }
+    let geom = page_geom(doc, &page);
 
     let sig_id = w.alloc();
     let field_id = w.alloc();
@@ -116,7 +118,7 @@ pub fn sign_pdf(
         )?;
         w.next_id = next;
         for (id, b) in objs {
-            w.obj_bytes(id, &b);
+            w.obj_bytes(id, &b)?;
         }
         let id = w.alloc();
         let body = format!(
@@ -126,7 +128,7 @@ pub fn sign_pdf(
             fmt_num(rh),
             content.len()
         );
-        w.obj_bytes(id, body.as_bytes());
+        w.obj_bytes(id, body.as_bytes())?;
         ap_id = Some(id);
     }
 
@@ -147,7 +149,7 @@ pub fn sign_pdf(
         field.push_str(&format!(" /AP << /N {ap} 0 R >>"));
     }
     field.push_str(" >>");
-    w.obj_bytes(field_id, field.as_bytes());
+    w.obj_bytes(field_id, field.as_bytes())?;
 
     // ---- trang: thêm widget vào /Annots
     let field_ref = Object::Reference((field_id, 0));
@@ -158,7 +160,7 @@ pub fn sign_pdf(
     };
     annots.push(field_ref.clone());
     page.set("Annots", Object::Array(annots));
-    w.obj(page_id.0, &Object::Dictionary(page));
+    w.obj(page_id.0, &Object::Dictionary(page))?;
 
     // ---- AcroForm: thêm trường vào /Fields, bật SigFlags
     let catalog = doc.get_object(root_id)?.as_dict()?.clone();
@@ -177,7 +179,7 @@ pub fn sign_pdf(
         Ok(Object::Reference(r)) => {
             let mut form = doc.get_object(*r)?.as_dict()?.clone();
             update_form(&mut form)?;
-            w.obj(r.0, &Object::Dictionary(form));
+            w.obj(r.0, &Object::Dictionary(form))?;
         }
         other => {
             let mut form = match other {
@@ -187,7 +189,7 @@ pub fn sign_pdf(
             update_form(&mut form)?;
             let mut cat = catalog.clone();
             cat.set("AcroForm", Object::Dictionary(form));
-            w.obj(root_id.0, &Object::Dictionary(cat));
+            w.obj(root_id.0, &Object::Dictionary(cat))?;
         }
     }
 
@@ -218,66 +220,13 @@ pub fn sign_pdf(
         tail.push_str(&format!(" /ContactInfo {}", text_string(opts.contact.trim())));
     }
     tail.push_str(" /Prop_Build << /App << /Name /Moc >> >> >>");
-    w.out.extend_from_slice(tail.as_bytes());
+    // Tệp có mật khẩu: các chuỗi ở đây được mã hoá, riêng /Contents thì không.
+    let tail = w.seal(sig_id, tail.as_bytes())?;
+    w.out.extend_from_slice(&tail);
     w.end();
 
-    // ---- bảng xref + trailer
-    let mut trailer_extra = format!("/Root {} {} R", root_id.0, root_id.1);
-    if let Ok(info) = doc.trailer.get(b"Info") {
-        let mut b = Vec::new();
-        write_obj(info, &mut b);
-        trailer_extra.push_str(&format!(" /Info {}", String::from_utf8_lossy(&b)));
-    }
-    if let Ok(idarr) = doc.trailer.get(b"ID") {
-        let mut b = Vec::new();
-        write_obj(idarr, &mut b);
-        trailer_extra.push_str(&format!(" /ID {}", String::from_utf8_lossy(&b)));
-    }
-
-    if prev_is_table {
-        let xref_pos = w.offset();
-        let mut entries = w.xref.clone();
-        entries.sort();
-        let mut s = String::from("xref\n");
-        for group in group_runs(&entries) {
-            s.push_str(&format!("{} {}\n", group[0].0, group.len()));
-            for (_, off) in group {
-                s.push_str(&format!("{off:010} 00000 n\r\n"));
-            }
-        }
-        s.push_str(&format!(
-            "trailer\n<< /Size {} {trailer_extra} /Prev {prev} >>\nstartxref\n{xref_pos}\n%%EOF\n",
-            w.next_id
-        ));
-        w.out.extend_from_slice(s.as_bytes());
-    } else {
-        // Tệp gốc dùng xref stream → bản cập nhật cũng dùng xref stream.
-        let xid = w.alloc();
-        let xref_pos = w.offset();
-        let mut entries = w.xref.clone();
-        entries.push((xid, xref_pos));
-        entries.sort();
-        let mut index = String::new();
-        let mut data = Vec::new();
-        for group in group_runs(&entries) {
-            index.push_str(&format!("{} {} ", group[0].0, group.len()));
-            for (_, off) in group {
-                data.push(1u8);
-                data.extend_from_slice(&(*off as u32).to_be_bytes());
-                data.extend_from_slice(&[0, 0]);
-            }
-        }
-        w.xref.push((xid, xref_pos));
-        let head = format!(
-            "{xid} 0 obj\n<< /Type /XRef /Size {} /W [1 4 2] /Index [{}] {trailer_extra} /Prev {prev} /Length {} >>\nstream\n",
-            w.next_id,
-            index.trim_end(),
-            data.len()
-        );
-        w.out.extend_from_slice(head.as_bytes());
-        w.out.extend_from_slice(&data);
-        w.out.extend_from_slice(format!("\nendstream\nendobj\nstartxref\n{xref_pos}\n%%EOF\n").as_bytes());
-    }
+    up.finish();
+    let w = &mut up.w;
 
     // ---- điền ByteRange
     let total = w.out.len();
@@ -286,7 +235,8 @@ pub fn sign_pdf(
     w.out[br_pos..br_pos + br.len()].copy_from_slice(br.as_bytes());
 
     // ---- tự kiểm trước khi ký: tệp hỏng thì dừng, không tốn lượt nhập PIN
-    check_structure(&w, prev, pages.len())?;
+    up.check(pages.len(), password)?;
+    let w = &mut up.w;
 
     // ---- băm & ký
     let mut h = Sha256::new();
@@ -306,28 +256,20 @@ pub fn sign_pdf(
     }
     let hex: String = cms.iter().map(|b| format!("{b:02X}")).collect();
     w.out[contents_start + 1..contents_start + 1 + hex.len()].copy_from_slice(hex.as_bytes());
+    let mut out = std::mem::take(&mut w.out);
 
-    Ok(SignedPdf { bytes: w.out, timestamp })
-}
-
-/// Kiểm phần vừa nối thêm: mọi mục xref mới phải trỏ đúng tới `N 0 obj`, và
-/// tệp phải đọc lại được với cùng số trang.
-fn check_structure(w: &Writer, prev: usize, page_count: usize) -> Result<()> {
-    // Bảng xref cũ phải nằm đúng vị trí /Prev theo cùng cách tính vị trí.
-    match w.out.get(w.base + prev) {
-        Some(b'x') | Some(b'0'..=b'9') => {}
-        _ => bail!("PDF gốc ghi sai vị trí bảng xref — Mộc chưa xử lý được dạng tệp này"),
-    }
-    for &(id, off) in &w.xref {
-        let at = w.base + off;
-        let head = format!("{id} 0 obj");
-        if w.out.get(at..at + head.len()) != Some(head.as_bytes()) {
-            bail!("lỗi nội bộ khi ghi PDF: đối tượng {id} không nằm ở vị trí đã ghi trong xref");
+    // ---- B-LT: nhúng chứng thư + OCSP/CRL (cả của TSA) vào /DSS, một lần
+    // cập nhật tăng dần nữa sau chữ ký — không đụng tới phần đã ký.
+    let ltv = match signer_vd {
+        Some(mut vd) => {
+            if let Some(ts) = &timestamp {
+                vd.merge(ltv::timestamp_data(&ts.token));
+            }
+            out = ltv::append_dss(&out, password, &vd, pages.len())?;
+            Some(LtvReport::from(&vd))
         }
-    }
-    let reread = lopdf::Document::load_mem(&w.out).context("lỗi nội bộ: không đọc lại được PDF vừa ghi")?;
-    if reread.get_pages().len() != page_count {
-        bail!("lỗi nội bộ: PDF vừa ghi có số trang khác tệp gốc");
-    }
-    Ok(())
+        None => None,
+    };
+
+    Ok(SignedPdf { bytes: out, timestamp, ltv })
 }

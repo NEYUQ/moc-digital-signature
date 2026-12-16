@@ -6,11 +6,12 @@ Mộc: ứng dụng ký số tài liệu cho Windows, Rust + GPUI 0.3. Người 
 
 ```powershell
 cargo run --release                          # app (default-member là moc-app → moc.exe)
-cargo run --release -p moc-cli -- list       # CLI: list | sign | tsa | chain | inspect
+cargo run --release -p moc-cli -- list       # CLI: list | sign | tsa | chain | inspect | revocation
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-python -I scripts/verify.py <tệp.pdf|tệp.p7s> [--ca goc.pem]   # kiểm độc lập bằng Poppler + OpenSSL
+python -I scripts/verify.py <tệp.pdf|tệp.p7s> [--ca goc.pem] [--password MK]   # Poppler + OpenSSL, kiểm cả /DSS
+powershell -ExecutionPolicy Bypass -File scripts/package.ps1                     # gói MSIX cho Store → target\msix\
 ```
 
 - Nếu `moc.exe` đang mở thì build báo `Access is denied` (tệp bị khoá). **Không tắt cửa sổ của người dùng** — build sang thư mục khác: `cargo build --release -p moc-app --target-dir target/verify`.
@@ -20,13 +21,23 @@ python -I scripts/verify.py <tệp.pdf|tệp.p7s> [--ca goc.pem]   # kiểm đ�
 ## Bố cục
 
 ```
-crates/moc-core/src/   asn1/ x509/ keystore/ cms/ pdf/ config/ detached.rs job.rs
+crates/moc-core/src/   asn1/ x509/ (gồm revocation.rs: OCSP/CRL) keystore/ cms/ pdf/ (ltv.rs: /DSS, crypt.rs: mã hoá) config/ detached.rs job.rs
 crates/moc-cli/src/    main.rs (clap)
-crates/moc-app/src/    state/ (logic, MocApp) · views/ (giao diện) · ui/ (thành phần) · theme.rs
+crates/moc-app/src/    state/ (logic, MocApp; update.rs = cập nhật) · views/ (giao diện; help.rs = trang Hướng dẫn) · ui/ (thành phần) · store.rs (Windows.Services.Store) · theme.rs
+packaging/             AppxManifest.xml (danh tính gói lấy từ Partner Center) + Assets/ (logo do scripts/make-logos.ps1 vẽ)
 crates/moc-app/assets/icons/   SVG vẽ tay; thêm icon thì đăng ký trong ui/assets.rs (macro icons!)
-crates/moc-core/tests/         test tích hợp PDF (chữ ký giả, fixture test-signer.der)
+crates/moc-core/tests/         test tích hợp PDF (chữ ký giả, fixture test-signer.der, PDF mã hoá tạo bằng lopdf; crl*.der cho test CRL)
 scripts/verify.py              kiểm tra ngoài
 ```
+
+## Tính năng cần nhớ khi sửa
+
+- **TSA**: luôn lấy qua `Settings::tsa_for(&cert)` (không dùng `tsa()` trực tiếp khi ký). `tsa_by_vendor` mặc định **tắt**; quy tắc người dùng `vendor_tsa` ghi đè `cms::VENDOR_TSA`; `custom_tsa` là TSA tự thêm, `known_tsa()` gộp gợi ý + tự thêm.
+- **B-LT** (`PdfSignOptions::ltv`, `Settings::ltv` mặc định tắt): OCSP/CRL chuỗi người ký hỏi *trước* khi ký (bị thu hồi → lỗi `Revoked`); chuỗi TSA hỏi sau; lỗi mạng chỉ vào `LtvReport::missing`, không làm hỏng lần ký.
+- **PDF có mật khẩu**: mọi chỗ đọc PDF dùng `inspect::load(bytes, password)`; lỗi `PasswordError::{Required, Incorrect, Restricted}` để giao diện hỏi lại. Mọi lần nối dùng `serialize::Update` + `Writer::obj/obj_bytes/seal` (tự mã hoá). Mật khẩu không lưu xuống đĩa (`Doc::password` chỉ trong bộ nhớ); gửi cho tiến trình vẽ trang qua stdin.
+- **Cập nhật qua Store** (`store.rs`, `state/update.rs`): chỉ phát hành trên Store nên **không tự tải bộ cài** (vi phạm chính sách Store). Bản bắt buộc đặt ở Partner Center → `StorePackageUpdate::Mandatory` → chặn *bắt đầu* ký (`start_sign`), không cắt lô đang chạy; vẫn xem được mọi trang. Cờ nhớ trong `Settings::update_required_for` theo phiên bản app (mất mạng vẫn chặn). Không có danh tính gói (`cargo run`) → không kiểm tra. Thử giao diện: `MOC_FAKE_UPDATE=mandatory|optional` (không ghi cài đặt).
+- **Đóng gói MSIX**: `scripts/package.ps1` build với `+crt-static` vào `target\msix-build` (không phụ thuộc VC++ Redist). Mỗi lần nộp phải tăng `version` ở `Cargo.toml`; số thứ tư luôn 0.
+- **Trang Hướng dẫn** (`views/help.rs`): thêm/đổi tính năng thì cập nhật cả thẻ "Mộc làm được gì" và phần chi tiết, cùng README.
 
 ## Quy tắc khi làm việc
 
@@ -49,6 +60,11 @@ scripts/verify.py              kiểm tra ngoài
 | Gốc Vietnam National Root CA / VGCA G2 không có trong kho Windows | `x509::complete_chain` tải qua AIA và nhúng vào chữ ký |
 | Chứng thư TPM / Windows Hello trong kho MY | Lọc theo provider và tự ký |
 | cryptoki panic khi nạp DLL không phải PKCS#11 | `is_pkcs11_module` kiểm export `C_GetFunctionList` trước |
+| lopdf 0.38 chỉ tự giải mã PDF có mật khẩu người dùng rỗng | `pdf/inspect.rs::load`: đổi `/Encrypt`→`/EncrypX` (cùng độ dài) để đọc thô, rồi `decrypt` với mật khẩu thật |
+| lopdf tính sai khoá khi mở bằng mật khẩu chủ sở hữu (R2–R4); RC4 không báo lỗi mà ra rác | Khôi phục mật khẩu người dùng từ mật khẩu chủ sở hữu (PDF Thuật toán 7) rồi `decrypt_raw` |
+| lopdf giải mã cả `/Contents` của chữ ký → AES báo lỗi đệm | Bỏ `/Contents` của từ điển có `/ByteRange` trước khi giải mã |
+| Đối tượng mới trong PDF mã hoá | `Writer::obj/obj_bytes` tự mã hoá (`pdf/crypt.rs`); `/Contents` chữ ký KHÔNG mã hoá; trailer phải có `/Encrypt` + `/ID` |
+| Test PDF mã hoá | Fixture tạo bằng lopdf trong `tests/pdf_sign.rs`; `MOC_TEST_OUT=<thư mục>` để xuất tệp cho Poppler xem |
 
 ## Môi trường đã biết (máy của người dùng)
 
@@ -58,5 +74,7 @@ scripts/verify.py              kiểm tra ngoài
 
 ## Việc còn mở
 
-- PAdES B-LT (nhúng OCSP/CRL), ký từ xa (SmartCA/MySign), PDF có mật khẩu.
-- Gợi ý chưa làm: tự chọn TSA theo nhà cung cấp chứng thư (VGCA → TSA VGCA).
+- Store: điền danh tính gói thật vào `packaging/AppxManifest.xml`; chưa thử cài gói (cần ký thử hoặc Developer Mode) và chưa thử luồng cập nhật thật (chỉ chạy được với app cài từ Store).
+- Ký từ xa (SmartCA/MySign), PAdES B-LTA (dấu thời gian tài liệu), `/VRI` trong `/DSS`.
+- Quy tắc TSA có sẵn mới chỉ có VGCA (`cms::VENDOR_TSA`) — chỉ thêm máy chủ đã thử chạy được (`moc-cli tsa <url>`).
+- B-LT chưa thử với token thật (VNPT có OCSP) — chạy `moc-cli sign … --ltv` trong terminal của người dùng.

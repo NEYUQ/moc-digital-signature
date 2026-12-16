@@ -2,6 +2,7 @@
 
 use super::*;
 use gpui::{Context, Image, ImageFormat, PathPromptOptions, SharedString, Window};
+use moc_core::PasswordError;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -39,6 +40,8 @@ impl MocApp {
                 error: None,
                 status: DocStatus::Pending,
                 view_page: 0,
+                password: None,
+                lock: None,
             });
             let idx = self.docs.len() - 1;
             first_new.get_or_insert(idx);
@@ -53,24 +56,38 @@ impl MocApp {
     }
 
     pub(crate) fn inspect(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let password = self.docs.iter().find(|d| d.path == path).and_then(|d| d.password.clone());
         cx.spawn(async move |this, cx| {
             let p = path.clone();
             let res = cx
                 .background_executor()
                 .spawn(async move {
-                    std::fs::read(&p).map_err(anyhow::Error::from).and_then(|b| moc_core::pdf::inspect(&b))
+                    std::fs::read(&p)
+                        .map_err(anyhow::Error::from)
+                        .and_then(|b| moc_core::pdf::inspect_with_password(&b, password.as_deref()))
                 })
                 .await;
             this.update(cx, |this, cx| {
                 let Some(doc) = this.docs.iter_mut().find(|d| d.path == path) else { return };
+                doc.lock = None;
+                doc.error = None;
                 match res {
                     Ok(info) => {
                         if this.stamp_page == StampPage::Last {
                             doc.view_page = info.pages.len().saturating_sub(1);
                         }
+                        if info.restricted {
+                            doc.lock = Some(PasswordError::Restricted);
+                        }
                         doc.info = Some(info);
                     }
-                    Err(e) => doc.error = Some(format!("{e:#}")),
+                    Err(e) => match e.downcast_ref::<PasswordError>() {
+                        Some(kind) => {
+                            doc.info = None;
+                            doc.lock = Some(*kind);
+                        }
+                        None => doc.error = Some(format!("{e:#}")),
+                    },
                 }
                 this.clamp_stamp();
                 this.ensure_preview(cx);
@@ -112,6 +129,30 @@ impl MocApp {
         cx.notify();
     }
 
+    /// Hỏi mật khẩu cho tài liệu thứ `idx`.
+    pub fn unlock_doc(&mut self, idx: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(d) = self.docs.get(idx) else { return };
+        let error = match d.lock {
+            Some(PasswordError::Incorrect) => Some("Mật khẩu không đúng, hãy thử lại.".to_string()),
+            Some(PasswordError::Restricted) => {
+                Some("Chủ sở hữu tệp cấm thêm chữ ký. Nhập mật khẩu chủ sở hữu (owner) để ký.".to_string())
+            }
+            _ => None,
+        };
+        let path = d.path.clone();
+        self.open_secret(SecretPurpose::PdfPassword(path), error, window, cx);
+    }
+
+    /// Nhận mật khẩu PDF người dùng vừa nhập rồi đọc lại tệp.
+    pub(crate) fn set_doc_password(&mut self, path: PathBuf, password: String, cx: &mut Context<Self>) {
+        if let Some(d) = self.docs.iter_mut().find(|d| d.path == path) {
+            d.password = Some(password);
+            d.error = None;
+        }
+        self.previews.retain(|(p, _), _| *p != path);
+        self.inspect(path, cx);
+    }
+
     pub fn current_doc(&self) -> Option<&Doc> {
         self.docs.get(self.selected_doc?)
     }
@@ -136,6 +177,7 @@ impl MocApp {
         if self.previews.contains_key(&key) || self.preview_loading.contains(&key) {
             return;
         }
+        let password = doc.password.clone();
         self.preview_loading.insert(key.clone());
         cx.spawn(async move |this, cx| {
             let (path, page) = key.clone();
@@ -144,7 +186,7 @@ impl MocApp {
                 .spawn(async move {
                     // Vẽ ở tiến trình con: Windows.Data.Pdf không được nạp vào tiến trình GPUI.
                     let exe = std::env::current_exe()?;
-                    moc_core::pdf::preview::render_page_isolated(&exe, &path, page as u32, 1100)
+                    moc_core::pdf::preview::render_page_isolated(&exe, &path, page as u32, 1100, password.as_deref())
                 })
                 .await;
             this.update(cx, |this, cx| {

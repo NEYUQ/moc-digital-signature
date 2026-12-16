@@ -15,6 +15,11 @@ impl MocApp {
         if self.signing || self.pending_count() == 0 {
             return;
         }
+        if self.update_blocks_signing() {
+            self.modal = Some(Modal::UpdateRequired);
+            cx.notify();
+            return;
+        }
         let Some(identity) = self.current_identity().cloned() else {
             self.modal = Some(Modal::PickCert);
             cx.notify();
@@ -31,6 +36,13 @@ impl MocApp {
             return;
         }
         self.sync_settings(cx);
+        // PDF còn khoá (chưa nhập / sai mật khẩu, hoặc cần mật khẩu chủ sở hữu):
+        // hỏi trước, đừng để cả lô dừng giữa chừng.
+        if let Some(idx) = self.docs.iter().position(|d| !matches!(d.status, DocStatus::Done(_)) && d.lock.is_some()) {
+            self.select_doc(idx, cx);
+            self.unlock_doc(idx, window, cx);
+            return;
+        }
         if identity.source.secret_prompt().is_some() {
             self.open_secret(SecretPurpose::Sign, None, window, cx);
         } else {
@@ -63,6 +75,7 @@ impl MocApp {
                 }
             }
             SecretPurpose::AddPfx(path) => self.finish_add_pfx(path, secret, window, cx),
+            SecretPurpose::PdfPassword(path) => self.set_doc_password(path, secret, cx),
         }
         cx.notify();
     }
@@ -105,14 +118,15 @@ impl MocApp {
             let mut done = Vec::new();
             let mut failed = 0usize;
             let mut auth_error: Option<String> = None;
+            let mut ltv_incomplete = 0usize;
 
             for (n, idx) in targets.iter().copied().enumerate() {
-                let Ok(Some((path, page_count))) = this.update(cx, |this, cx| {
+                let Ok(Some((path, page_count, password))) = this.update(cx, |this, cx| {
                     let d = this.docs.get_mut(idx)?;
                     d.status = DocStatus::Signing;
                     this.sign_progress.0 = n;
                     cx.notify();
-                    Some((d.path.clone(), d.page_count()))
+                    Some((d.path.clone(), d.page_count(), d.password.clone()))
                 }) else {
                     continue;
                 };
@@ -129,8 +143,10 @@ impl MocApp {
                         h: sh,
                     }),
                     time: chrono::Local::now(),
-                    tsa_url: settings.tsa().map(str::to_owned),
+                    tsa_url: settings.tsa_for(&identity.cert),
                     format: settings.pdf_format,
+                    ltv: settings.ltv,
+                    password,
                 };
                 let id = identity.clone();
                 let st = settings.clone();
@@ -177,6 +193,9 @@ impl MocApp {
                         .ok();
                     }
                     Ok(out) => {
+                        if out.ltv.as_ref().is_some_and(|l| !l.complete()) {
+                            ltv_incomplete += 1;
+                        }
                         let entry = HistoryEntry {
                             time: chrono::Local::now(),
                             input: PathBuf::new(),
@@ -185,6 +204,7 @@ impl MocApp {
                             vendor: identity.cert.vendor,
                             source: identity.source.kind_label().into(),
                             timestamp: out.timestamp,
+                            ltv: out.ltv.as_ref().map(|l| l.complete()),
                         };
                         this.update(cx, |this, cx| {
                             if let Some(d) = this.docs.get_mut(idx) {
@@ -218,13 +238,15 @@ impl MocApp {
                     } else {
                         format!("Đã ký {} tài liệu", done.len())
                     };
-                    this.toast(
-                        ToastKind::Ok,
-                        title,
-                        Some(format!("Người ký: {}", identity.cert.subject_cn).into()),
-                        reveal,
-                        cx,
-                    );
+                    let mut body = format!("Người ký: {}", identity.cert.subject_cn);
+                    if settings.ltv && ltv_incomplete > 0 {
+                        body.push_str(&format!(
+                            "\nB-LT: {ltv_incomplete} tệp thiếu dữ liệu thu hồi (máy chủ OCSP/CRL của CA không trả lời) — chữ ký vẫn hợp lệ."
+                        ));
+                    } else if settings.ltv {
+                        body.push_str("\nĐã nhúng dữ liệu kiểm tra dài hạn (B-LT).");
+                    }
+                    this.toast(ToastKind::Ok, title, Some(body.into()), reveal, cx);
                 } else {
                     this.toast(
                         ToastKind::Error,

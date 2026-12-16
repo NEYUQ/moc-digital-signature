@@ -77,7 +77,8 @@ fn certificates_in(body: &[u8]) -> Vec<Vec<u8>> {
     pkcs7_certs(body).unwrap_or_default()
 }
 
-fn pkcs7_certs(body: &[u8]) -> Result<Vec<Vec<u8>>> {
+/// Chứng thư trong một ContentInfo(SignedData) — PKCS#7 .p7c, TimeStampToken.
+pub(crate) fn pkcs7_certs(body: &[u8]) -> Result<Vec<Vec<u8>>> {
     let ci = asn1::parse(body)?.children()?;
     let sd = asn1::parse(ci.get(1).ok_or_else(|| anyhow!("không phải PKCS#7"))?.value)?;
     let certs = sd.children()?.into_iter().find(|t| t.tag == 0xA0).ok_or_else(|| anyhow!("không có chứng thư"))?;
@@ -98,8 +99,13 @@ fn pem_blocks(body: &[u8]) -> Vec<Vec<u8>> {
     text.split("-----BEGIN CERTIFICATE-----")
         .skip(1)
         .filter_map(|b| b.split("-----END CERTIFICATE-----").next())
-        .filter_map(|b| base64_decode(&b.chars().filter(|c| !c.is_whitespace()).collect::<String>()))
+        .filter_map(base64)
         .collect()
+}
+
+/// Base64 bỏ qua khoảng trắng (thân khối PEM).
+pub(crate) fn base64(s: &str) -> Option<Vec<u8>> {
+    base64_decode(&s.chars().filter(|c| !c.is_whitespace()).collect::<String>())
 }
 
 fn base64_decode(s: &str) -> Option<Vec<u8>> {

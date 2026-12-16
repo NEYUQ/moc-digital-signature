@@ -1,6 +1,7 @@
 //! Giao diện: khung cửa sổ và các trang.
 
 mod certs;
+mod help;
 mod history;
 mod modal;
 mod settings;
@@ -8,6 +9,7 @@ mod sidebar;
 mod sign;
 mod titlebar;
 mod toasts;
+mod update;
 
 use crate::state::{MocApp, Modal, Page};
 use crate::theme as t;
@@ -24,6 +26,7 @@ impl Render for MocApp {
             Page::Certs => self.render_certs(window, cx),
             Page::History => self.render_history(window, cx),
             Page::Settings => self.render_settings(window, cx),
+            Page::Help => self.render_help(window, cx),
         };
 
         div()
@@ -49,6 +52,7 @@ impl Render for MocApp {
                     .flex()
                     .flex_col()
                     .child(self.render_topbar(window, cx))
+                    .children(self.render_update_banner(cx))
                     .child(div().flex_1().min_h_0().child(body)),
             )
             .children(self.render_modal(window, cx))

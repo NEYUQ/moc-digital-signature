@@ -1,9 +1,10 @@
 """Kiểm tra độc lập tệp do Mộc ký — không dùng code của Mộc.
 
-    python scripts/verify.py <tệp.pdf | tệp.p7s> [--ca roots.pem] [--content tệp-gốc]
+    python scripts/verify.py <tệp.pdf | tệp.p7s> [--ca roots.pem] [--content tệp-gốc] [--password MK]
 
-PDF : Poppler `pdfinfo` đọc được cấu trúc (bắt lỗi xref/offset)
-      + OpenSSL xác minh chữ ký cuối cùng (ByteRange phủ hết tệp)
+PDF : Poppler `pdfinfo` đọc được cấu trúc (bắt lỗi xref/offset; --password cho tệp có mật khẩu)
+      + OpenSSL xác minh chữ ký cuối cùng (ByteRange phủ chữ ký; phần nối sau chỉ được là /DSS)
+      + /DSS (PAdES B-LT): mỗi OCSP/CRL/chứng thư nhúng phải đọc được bằng OpenSSL
 .p7s: OpenSSL xác minh với tệp gốc (mặc định: bỏ đuôi .p7s)
 Cả hai: tách TimeStampToken (nếu có) và `openssl ts -verify`.
 
@@ -25,6 +26,38 @@ def find_pdfinfo():
             c = os.path.join(root, d, "Library", "bin", "pdfinfo.exe")
             if d.lower().startswith("poppler") and os.path.exists(c): return c
     return None
+
+def dss_check(d, tmp):
+    """Đọc /DSS ở bản cập nhật cuối (tệp không mã hoá) và cho OpenSSL đọc từng mục."""
+    import zlib
+    m = list(re.finditer(rb"/Type\s*/DSS", d))
+    if not m:
+        return None, "không có /DSS"
+    if re.search(rb"/Encrypt\s+\d+\s+\d+\s+R", d):
+        return None, "tệp mã hoá — bỏ qua kiểm /DSS"
+    start = d.rfind(b" obj", 0, m[-1].start())
+    body = d[start: d.find(b"endobj", m[-1].start())]
+    def obj(n):
+        hits = list(re.finditer(rb"(?<![0-9])%d 0 obj" % n, d))
+        o = d[hits[-1].end(): d.find(b"endobj", hits[-1].end())]
+        ln = int(re.search(rb"/Length\s+(\d+)", o)[1])
+        raw = o[o.find(b"stream") + 6:].lstrip(b"\r\n")[:ln]
+        return zlib.decompress(raw) if b"FlateDecode" in o[:o.find(b"stream")] else raw
+    counts, bad = {}, []
+    for key, cmd in ((b"Certs", ["openssl", "x509", "-inform", "DER", "-noout", "-subject"]),
+                     (b"OCSPs", ["openssl", "ocsp", "-respin", "{f}", "-noverify", "-resp_text"]),
+                     (b"CRLs", ["openssl", "crl", "-inform", "DER", "-noout", "-issuer"])):
+        arr = re.search(rb"/" + key + rb"\s*\[([^\]]*)\]", body)
+        refs = [int(x) for x in re.findall(rb"(\d+)\s+\d+\s+R", arr[1])] if arr else []
+        counts[key.decode()] = len(refs)
+        for n in refs:
+            f = os.path.join(tmp, f"dss{n}.der"); open(f, "wb").write(obj(n))
+            c = [a.replace("{f}", f) for a in cmd] + ([] if "{f}" in " ".join(cmd) else ["-in", f])
+            code, out = run(c)
+            if code != 0 or ("ocsp" in cmd and "Cert Status: revoked" in out):
+                bad.append(f"{key.decode()} {n}")
+    msg = ", ".join(f"{v} {k}" for k, v in counts.items())
+    return not bad, msg + (" | hỏng: " + ", ".join(bad) if bad else "")
 
 def cms_verify(sig, content, ca):
     cmd = ["openssl", "cms", "-verify", "-binary", "-inform", "DER", "-in", sig, "-content", content, "-purpose", "any", "-out", os.devnull]
@@ -67,14 +100,14 @@ def timestamp(sig, ca, tmp):
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser()
-    ap.add_argument("file"); ap.add_argument("--ca"); ap.add_argument("--content")
+    ap.add_argument("file"); ap.add_argument("--ca"); ap.add_argument("--content"); ap.add_argument("--password")
     a = ap.parse_args()
     ok = True
     with tempfile.TemporaryDirectory() as tmp:
         if a.file.lower().endswith(".pdf"):
             pi = find_pdfinfo()
             if pi:
-                code, out = run([pi, a.file])
+                code, out = run([pi] + (["-upw", a.password] if a.password else []) + [a.file])
                 errs = [l for l in out.splitlines() if "rror" in l]
                 pages = re.search(r"Pages:\s+(\d+)", out)
                 good = code == 0 and not errs
@@ -87,9 +120,17 @@ def main():
             if not brs:
                 print("[LỖI] không thấy chữ ký"); sys.exit(1)
             s0, l0, s1, l1 = map(int, brs[-1].groups())
-            cover = s0 == 0 and s1 + l1 == len(d)
+            # Sau chữ ký cuối chỉ được phép có bản cập nhật /DSS (B-LT).
+            extra = d[s1 + l1:]
+            cover = s0 == 0 and (not extra or (b"/DSS" in extra and b"/ByteRange" not in extra))
             ok &= cover
-            print(f"[{'OK' if cover else 'LỖI'}] {len(brs)} chữ ký; ByteRange chữ ký cuối {'phủ hết tệp' if cover else 'KHÔNG phủ hết tệp'}")
+            tail = "phủ hết tệp" if not extra else f"phủ tới trước phần /DSS ({len(extra)} byte nối sau)"
+            print(f"[{'OK' if cover else 'LỖI'}] {len(brs)} chữ ký; ByteRange chữ ký cuối {tail if cover else 'KHÔNG phủ hết tệp'}")
+            good, msg = dss_check(d, tmp)
+            if good is None: print(f"[--] B-LT: {msg}")
+            else:
+                ok &= good
+                print(f"[{'OK' if good else 'LỖI'}] B-LT /DSS: {msg}")
             hexs = d[l0 + 1: s1 - 1].decode().rstrip("0")
             sig = os.path.join(tmp, "s.der"); content = os.path.join(tmp, "c.bin")
             open(sig, "wb").write(bytes.fromhex(hexs + "0" * (len(hexs) % 2)))

@@ -49,6 +49,9 @@ icons!(
     "win-max",
     "win-restore",
     "win-close",
+    "book",
+    "shield",
+    "terminal",
 );
 
 impl AssetSource for Assets {

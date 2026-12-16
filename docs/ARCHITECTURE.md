@@ -24,7 +24,8 @@ keystore::discover ─► Identity ─► Identity::complete_chain (AIA)
 1. **Dò chứng thư** (`keystore::discover`): kho `MY` của Windows, các token PKCS#11 (tự dò + thêm tay), các tệp PFX người dùng đã thêm. Bỏ qua chứng thư tự ký, không có quyền ký, hoặc của TPM.
 2. **Hoàn thiện chuỗi** (`x509::complete_chain`): đi ngược từ chứng thư người ký; cấp trên nào thiếu thì tải theo caIssuers, chấp nhận DER, PEM và PKCS#7 `.p7c`. Lỗi mạng không chặn việc ký.
 3. **Mở phiên** (`keystore::open`): trả về `RawSigner` — chỉ một việc là ký giá trị băm SHA-256. Mọi khác biệt giữa CNG, CryptoAPI cũ và PKCS#11 (tiền tố DigestInfo, ECDSA r‖s → DER, đảo byte của CAPI) nằm gọn trong `keystore`.
-4. **Dựng CMS** (`cms::build_detached`): thuộc tính ký `contentType`, `messageDigest`, `signingCertificateV2` (và `signingTime` với .p7s / PKCS#7). Sau khi ký, nếu bật TSA thì băm giá trị chữ ký, xin TimeStampToken và gắn vào thuộc tính không ký `signatureTimeStampToken`.
+4. **Dựng CMS** (`cms::build_detached`): thuộc tính ký `contentType`, `messageDigest`, `signingCertificateV2` (và `signingTime` với .p7s / PKCS#7). Sau khi ký, nếu bật TSA thì băm giá trị chữ ký, xin TimeStampToken và gắn vào thuộc tính không ký `signatureTimeStampToken`. TSA lấy theo `Settings::tsa_for(cert)`: máy chủ mặc định, hoặc — khi bật `tsa_by_vendor` (mặc định tắt) — quy tắc theo nhà cung cấp (người dùng đặt trong `vendor_tsa`, sau đó tới `cms::VENDOR_TSA`).
+5. **B-LT** (tuỳ chọn `ltv`): `x509::revocation::collect` hỏi OCSP (không được thì tải CRL) cho chuỗi người ký *trước* khi ký — chứng thư bị thu hồi thì dừng; sau khi ký thì thêm chuỗi của TSA (lấy trong token). `pdf::ltv::append_dss` nối `/DSS` (Certs/OCSPs/CRLs) bằng một lần cập nhật tăng dần nữa. Máy chủ không trả lời chỉ ghi vào `LtvReport::missing`.
 
 ## PDF
 
@@ -36,6 +37,10 @@ keystore::discover ─► Identity ─► Identity::complete_chain (AIA)
 - bảng xref (dạng bảng hoặc xref stream, theo đúng kiểu của tệp gốc) và trailer `/Prev`.
 
 Sau đó băm hai đoạn ByteRange, ký, và ghi đè CMS (hex) vào chỗ giữ sẵn. Chỗ giữ được ước lượng theo độ dài chuỗi chứng thư, cộng 12 KiB khi có dấu thời gian.
+
+Mọi lần nối dùng chung `serialize::Update` (xref đúng kiểu tệp gốc, trailer `/Prev`, tự kiểm `check` trước khi ký).
+
+**PDF có mật khẩu**: `inspect::load(bytes, password)` giải mã (lỗi `PasswordError::{Required, Incorrect, Restricted}` để giao diện hỏi lại). Đối tượng mới được mã hoá bằng khoá của chính nó (`pdf/crypt.rs`); riêng `/Contents` của chữ ký để nguyên theo chuẩn. Tệp đã ký giữ nguyên mật khẩu và quyền của tệp gốc. Xem trước: mật khẩu gửi cho tiến trình con qua stdin.
 
 Toạ độ con dấu do giao diện gửi xuống là tỉ lệ 0..1 theo trang *như người dùng nhìn thấy* (gốc trên-trái). `pdf::appearance` đổi sang toạ độ PDF và xử lý `/Rotate`.
 

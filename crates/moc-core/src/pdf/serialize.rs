@@ -1,8 +1,11 @@
 //! Ghi đối tượng PDF và phần đuôi cập nhật tăng dần (xref, trailer).
 
-use anyhow::{Context, Result, anyhow};
+use super::crypt;
+use super::inspect::{Loaded, load};
+use anyhow::{Context, Result, anyhow, bail};
 use chrono::{DateTime, Local};
-use lopdf::{Dictionary, Object};
+use lopdf::encryption::EncryptionState;
+use lopdf::{Dictionary, Object, ObjectId};
 
 pub(crate) fn write_obj(o: &Object, out: &mut Vec<u8>) {
     match o {
@@ -91,6 +94,8 @@ pub(crate) struct Writer {
     pub(crate) next_id: u32,
     /// Vị trí của `%PDF-` trong tệp. Vị trí ghi trong xref tính từ đây.
     pub(crate) base: usize,
+    /// Tệp có mật khẩu: chuỗi và stream của đối tượng mới phải được mã hoá.
+    pub(crate) enc: Option<EncryptionState>,
 }
 
 impl Writer {
@@ -111,15 +116,159 @@ impl Writer {
     pub(crate) fn end(&mut self) {
         self.out.extend_from_slice(b"\nendobj\n");
     }
-    pub(crate) fn obj_bytes(&mut self, id: u32, body: &[u8]) {
+    /// Ghi thân đối tượng do Mộc sinh (mã hoá nếu tệp có mật khẩu).
+    pub(crate) fn obj_bytes(&mut self, id: u32, body: &[u8]) -> Result<()> {
+        let body = match &self.enc {
+            Some(st) => crypt::encrypt_body(st, id, body)?,
+            None => body.to_vec(),
+        };
         self.begin(id);
-        self.out.extend_from_slice(body);
+        self.out.extend_from_slice(&body);
         self.end();
+        Ok(())
     }
-    pub(crate) fn obj(&mut self, id: u32, o: &Object) {
+    pub(crate) fn obj(&mut self, id: u32, o: &Object) -> Result<()> {
+        let o = match &self.enc {
+            Some(st) => crypt::encrypt_obj(st, id, o)?,
+            None => o.clone(),
+        };
         self.begin(id);
-        write_obj(o, &mut self.out);
+        write_obj(&o, &mut self.out);
         self.end();
+        Ok(())
+    }
+    /// Một đoạn từ điển viết tay (không có stream) của đối tượng `id`.
+    pub(crate) fn seal(&self, id: u32, frag: &[u8]) -> Result<Vec<u8>> {
+        match &self.enc {
+            Some(st) => crypt::encrypt_strings(st, id, frag),
+            None => Ok(frag.to_vec()),
+        }
+    }
+}
+
+/// Một lần cập nhật tăng dần: ghi đối tượng vào `w`, rồi [`Update::finish`]
+/// nối bảng xref (cùng kiểu với tệp gốc) và trailer có `/Prev`.
+pub(crate) struct Update {
+    pub(crate) w: Writer,
+    pub(crate) prev: usize,
+    pub(crate) root_id: ObjectId,
+    prev_is_table: bool,
+    trailer_extra: String,
+}
+
+impl Update {
+    /// `bytes` là tệp sẽ nối thêm; `base` là vị trí `%PDF-` trong đó.
+    pub(crate) fn new(bytes: &[u8], base: usize, loaded: &Loaded) -> Result<Self> {
+        let doc = &loaded.doc;
+        let prev = find_startxref(bytes)?;
+        let prev_is_table = bytes
+            .get(prev + base..)
+            .map(|s| {
+                let s: Vec<u8> = s.iter().copied().skip_while(|b| b.is_ascii_whitespace()).take(4).collect();
+                s == b"xref"
+            })
+            .unwrap_or(true);
+        let root_id = doc.trailer.get(b"Root")?.as_reference().context("trailer thiếu /Root")?;
+        let size = doc.trailer.get(b"Size").and_then(|o| o.as_i64()).unwrap_or(0).max(doc.max_id as i64 + 1) as u32;
+
+        let mut trailer_extra = format!("/Root {} {} R", root_id.0, root_id.1);
+        if let Ok(info) = doc.trailer.get(b"Info") {
+            let mut b = Vec::new();
+            write_obj(info, &mut b);
+            trailer_extra.push_str(&format!(" /Info {}", String::from_utf8_lossy(&b)));
+        }
+        if let Ok(idarr) = doc.trailer.get(b"ID") {
+            let mut b = Vec::new();
+            write_obj(idarr, &mut b);
+            trailer_extra.push_str(&format!(" /ID {}", String::from_utf8_lossy(&b)));
+        }
+        if let Some(e) = &loaded.enc {
+            if !doc.trailer.has(b"ID") {
+                bail!("PDF mã hoá nhưng thiếu /ID — tệp hỏng");
+            }
+            trailer_extra.push_str(&format!(" /Encrypt {} {} R", e.encrypt_ref.0, e.encrypt_ref.1));
+        }
+
+        let mut out = bytes.to_vec();
+        if !out.ends_with(b"\n") {
+            out.push(b'\n');
+        }
+        let w =
+            Writer { out, xref: Vec::new(), next_id: size, base, enc: loaded.enc.as_ref().map(|e| e.state.clone()) };
+        Ok(Self { w, prev, root_id, prev_is_table, trailer_extra })
+    }
+
+    /// Nối bảng xref + trailer.
+    pub(crate) fn finish(&mut self) {
+        let (w, prev, trailer_extra) = (&mut self.w, self.prev, &self.trailer_extra);
+        if self.prev_is_table {
+            let xref_pos = w.offset();
+            let mut entries = w.xref.clone();
+            entries.sort();
+            let mut s = String::from("xref\n");
+            for group in group_runs(&entries) {
+                s.push_str(&format!("{} {}\n", group[0].0, group.len()));
+                for (_, off) in group {
+                    s.push_str(&format!("{off:010} 00000 n\r\n"));
+                }
+            }
+            s.push_str(&format!(
+                "trailer\n<< /Size {} {trailer_extra} /Prev {prev} >>\nstartxref\n{xref_pos}\n%%EOF\n",
+                w.next_id
+            ));
+            w.out.extend_from_slice(s.as_bytes());
+        } else {
+            // Tệp gốc dùng xref stream → bản cập nhật cũng dùng xref stream
+            // (không mã hoá, kể cả khi tệp có mật khẩu).
+            let xid = w.alloc();
+            let xref_pos = w.offset();
+            let mut entries = w.xref.clone();
+            entries.push((xid, xref_pos));
+            entries.sort();
+            let mut index = String::new();
+            let mut data = Vec::new();
+            for group in group_runs(&entries) {
+                index.push_str(&format!("{} {} ", group[0].0, group.len()));
+                for (_, off) in group {
+                    data.push(1u8);
+                    data.extend_from_slice(&(*off as u32).to_be_bytes());
+                    data.extend_from_slice(&[0, 0]);
+                }
+            }
+            w.xref.push((xid, xref_pos));
+            let head = format!(
+                "{xid} 0 obj\n<< /Type /XRef /Size {} /W [1 4 2] /Index [{}] {trailer_extra} /Prev {prev} /Length {} >>\nstream\n",
+                w.next_id,
+                index.trim_end(),
+                data.len()
+            );
+            w.out.extend_from_slice(head.as_bytes());
+            w.out.extend_from_slice(&data);
+            w.out.extend_from_slice(format!("\nendstream\nendobj\nstartxref\n{xref_pos}\n%%EOF\n").as_bytes());
+        }
+    }
+
+    /// Kiểm phần vừa nối thêm: mọi mục xref mới phải trỏ đúng tới `N 0 obj`,
+    /// và tệp phải đọc lại được với cùng số trang.
+    pub(crate) fn check(&self, page_count: usize, password: Option<&str>) -> Result<()> {
+        let w = &self.w;
+        // Bảng xref cũ phải nằm đúng vị trí /Prev theo cùng cách tính vị trí.
+        match w.out.get(w.base + self.prev) {
+            Some(b'x') | Some(b'0'..=b'9') => {}
+            _ => bail!("PDF gốc ghi sai vị trí bảng xref — Mộc chưa xử lý được dạng tệp này"),
+        }
+        for &(id, off) in &w.xref {
+            let at = w.base + off;
+            let head = format!("{id} 0 obj");
+            if w.out.get(at..at + head.len()) != Some(head.as_bytes()) {
+                bail!("lỗi nội bộ khi ghi PDF: đối tượng {id} không nằm ở vị trí đã ghi trong xref");
+            }
+        }
+        let reread = load(&w.out, password).context("lỗi nội bộ: không đọc lại được PDF vừa ghi")?;
+        if reread.doc.get_pages().len() != page_count {
+            bail!("lỗi nội bộ: PDF vừa ghi có số trang khác tệp gốc");
+        }
+        Ok(())
     }
 }
 
