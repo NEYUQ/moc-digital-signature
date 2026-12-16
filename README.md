@@ -131,7 +131,7 @@ openssl ts -verify -data gia-tri-chu-ky.bin -in token.tst -token_in -CAfile goc-
 
 ## Phát hành lên Microsoft Store
 
-1. **Lần đầu:** trong [Partner Center](https://partner.microsoft.com/dashboard) đặt chỗ tên app, rồi mở *Product management → Product identity* và chép `Package/Identity/Name`, `Package/Identity/Publisher`, `PublisherDisplayName` vào [`packaging/AppxManifest.xml`](packaging/AppxManifest.xml) (chỗ đánh dấu `PARTNER CENTER`). `DisplayName` phải trùng tên đã đặt chỗ.
+1. **Danh tính gói** (đã điền): app đặt chỗ tên **Mộc Ký số**, Store ID `9NTCSD0GMBRP`. Giá trị ở *Partner Center → app → Product identity* đã chép vào [`packaging/AppxManifest.xml`](packaging/AppxManifest.xml) (chỗ đánh dấu `PARTNER CENTER`). Tên nhà phát hành (`PublisherDisplayName`, hiện là "Zoro Co") đổi ở *Account settings → Legal info*, phải chờ Microsoft duyệt rồi chép lại vào manifest. Tiền tố của `Package/Identity/Name` gắn với tài khoản, không đổi theo.
 2. **Mỗi bản:** tăng `version` trong `Cargo.toml` (`[workspace.package]`) — Store không nhận gói có phiên bản không lớn hơn bản trước — rồi đóng gói:
 
    ```powershell

@@ -74,7 +74,7 @@ scripts/verify.py              kiểm tra ngoài
 
 ## Việc còn mở
 
-- Store: điền danh tính gói thật vào `packaging/AppxManifest.xml`; chưa thử cài gói (cần ký thử hoặc Developer Mode) và chưa thử luồng cập nhật thật (chỉ chạy được với app cài từ Store).
+- Store: danh tính gói đã điền (app "Mộc Ký số", Store ID `9NTCSD0GMBRP`, tài khoản Partner Center cá nhân, tenant Entra `kymonos1gmail.onmicrosoft.com`); `PublisherDisplayName` "Zoro Co" (đã duyệt). Tiền tố `Name` (`CngtycphncngnghIZISoftwar.`) gắn với tài khoản — xoá app đặt lại cũng không đổi. Chưa thử cài gói (cần ký thử hoặc Developer Mode) và chưa thử luồng cập nhật thật (chỉ chạy được với app cài từ Store).
 - Ký từ xa (SmartCA/MySign), PAdES B-LTA (dấu thời gian tài liệu), `/VRI` trong `/DSS`.
 - Quy tắc TSA có sẵn mới chỉ có VGCA (`cms::VENDOR_TSA`) — chỉ thêm máy chủ đã thử chạy được (`moc-cli tsa <url>`).
 - B-LT chưa thử với token thật (VNPT có OCSP) — chạy `moc-cli sign … --ltv` trong terminal của người dùng.
