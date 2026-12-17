@@ -2992,7 +2992,7 @@ dependencies = [
 
 [[package]]
 name = "moc-app"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3007,7 +3007,7 @@ dependencies = [
 
 [[package]]
 name = "moc-cli"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3018,7 +3018,7 @@ dependencies = [
 
 [[package]]
 name = "moc-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "chrono",
