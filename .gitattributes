@@ -2,3 +2,6 @@
 *.svg text eol=lf
 *.png binary
 *.pdf binary
+*.der binary
+*.p7s binary
+crates/moc-core/tests/fixtures/verify/*.txt binary

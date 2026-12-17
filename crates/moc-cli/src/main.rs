@@ -8,6 +8,7 @@
 //! moc-cli sign mat.pdf --pdf-password-env MAT_KHAU_PDF
 //! moc-cli tsa http://timestamp.digicert.com
 //! moc-cli revocation chung-thu.cer
+//! moc-cli verify hop-dong_signed.pdf bao-cao.docx.p7s
 //! ```
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -46,6 +47,25 @@ enum Command {
     Revocation { cert: PathBuf },
     /// Dựng chuỗi chứng thư (tải CA cấp trên qua AIA) cho một tệp .cer/.crt.
     Chain { cert: PathBuf },
+    /// Kiểm tra chữ ký: PDF đã ký, chữ ký rời .p7s (tệp gốc cùng tên, bỏ đuôi .p7s).
+    ///
+    /// Mã thoát: 0 hợp lệ, 2 không hợp lệ, 3 chưa xác định, 1 lỗi.
+    Verify(VerifyArgs),
+}
+
+#[derive(clap::Args)]
+struct VerifyArgs {
+    #[arg(required = true)]
+    files: Vec<PathBuf>,
+    /// Không dùng mạng (không hỏi OCSP/CRL, không tải CA thiếu).
+    #[arg(long)]
+    offline: bool,
+    /// Tin cậy thêm CA gốc này (.cer/.crt/.pem) — CA nội bộ. Dùng nhiều lần được.
+    #[arg(long, value_name = "TỆP")]
+    ca: Vec<PathBuf>,
+    /// Đọc mật khẩu mở PDF từ biến môi trường này.
+    #[arg(long, value_name = "VAR")]
+    password_env: Option<String>,
 }
 
 #[derive(clap::Args)]
@@ -122,7 +142,23 @@ enum Format {
 }
 
 fn main() {
-    if let Err(e) = run(Cli::parse()) {
+    // Tiến trình con giữ thư viện PKCS#11 (xem moc_core::keystore::pkcs11_host).
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = keystore::pkcs11_host::run_host(&args) {
+        std::process::exit(code);
+    }
+    keystore::pkcs11_host::enable_isolation();
+    let cli = Cli::parse();
+    if let Command::Verify(a) = cli.command {
+        std::process::exit(match verify(a) {
+            Ok(code) => code,
+            Err(e) => {
+                eprintln!("lỗi: {e:#}");
+                1
+            }
+        });
+    }
+    if let Err(e) = run(cli) {
         eprintln!("lỗi: {e:#}");
         std::process::exit(1);
     }
@@ -135,6 +171,7 @@ fn run(cli: Cli) -> Result<()> {
         Command::Tsa { url } => tsa(url),
         Command::Chain { cert } => chain(cert),
         Command::Revocation { cert } => revocation(cert),
+        Command::Verify(_) => unreachable!("xử lý trong main"),
         Command::Inspect { file, password_env } => {
             let pw = password_env.map(|v| std::env::var(&v).with_context(|| format!("biến môi trường {v} chưa đặt")));
             let pw = pw.transpose()?;
@@ -417,6 +454,82 @@ fn chain(path: PathBuf) -> Result<()> {
         println!("{}  ←  {}  [{}]", info.subject_cn, info.issuer_cn, info.vendor.short());
     }
     res.map(|_| ())
+}
+
+fn verify(a: VerifyArgs) -> Result<i32> {
+    use moc_core::verify::{CheckState, Verdict, VerifyOptions, verify_path};
+    let password = a
+        .password_env
+        .map(|v| std::env::var(&v).with_context(|| format!("biến môi trường {v} chưa đặt")))
+        .transpose()?;
+    let extra_roots = a.ca.iter().map(read_cert).collect::<Result<Vec<_>>>()?;
+    let opts = VerifyOptions { online: !a.offline, extra_roots, password };
+    let local = |t: chrono::DateTime<chrono::Utc>| t.with_timezone(&chrono::Local).format("%d/%m/%Y %H:%M:%S");
+    let mut worst: Option<Verdict> = None;
+    let mut errors = false;
+    for file in &a.files {
+        let rep = match verify_path(file, &opts) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("{}: lỗi: {e:#}", file.display());
+                errors = true;
+                continue;
+            }
+        };
+        println!("{} — {} chữ ký", file.display(), rep.signatures.len());
+        for n in &rep.notes {
+            println!("  {n}");
+        }
+        for (i, s) in rep.signatures.iter().enumerate() {
+            let mark = match s.verdict {
+                Verdict::Valid => "✓",
+                Verdict::Indeterminate => "?",
+                Verdict::Invalid => "✗",
+            };
+            println!("\n  [{}] {mark} {} — {}", i + 1, s.verdict.label(), s.signer_name());
+            if let Some(c) = &s.signer {
+                println!("      Cấp bởi    : {}", c.issuer_cn);
+                if let Some(id) = &c.subject_id {
+                    println!("      Định danh  : {id}");
+                }
+            }
+            let alg = s.algorithm.as_deref().map(|a| format!(" · {a}")).unwrap_or_default();
+            println!("      Kiểu       : {}{alg}", s.format);
+            if let Some(f) = &s.field {
+                let page = s.page.map(|p| format!(" (trang {p})")).unwrap_or_default();
+                println!("      Trường     : {f}{page}");
+            }
+            if let Some(t) = s.claimed_time {
+                println!("      Giờ khai   : {}", local(t));
+            }
+            for (k, v) in [("Lý do", &s.reason), ("Nơi ký", &s.location), ("Liên hệ", &s.contact)] {
+                if let Some(v) = v {
+                    println!("      {k:<10} : {v}");
+                }
+            }
+            for c in &s.checks {
+                let m = match c.state {
+                    CheckState::Pass => "✓",
+                    CheckState::Info => "·",
+                    CheckState::Warn => "!",
+                    CheckState::Fail => "✗",
+                };
+                println!("      {m} {:<13} {}", c.label, c.detail);
+            }
+            if s.verdict != Verdict::Valid && !s.checks.iter().any(|c| c.detail == s.summary) {
+                println!("      → {}", s.summary);
+            }
+            worst = worst.max(Some(s.verdict));
+        }
+        println!();
+    }
+    Ok(match (errors, worst) {
+        (true, _) => 1,
+        (false, Some(Verdict::Invalid)) => 2,
+        (false, Some(Verdict::Indeterminate)) => 3,
+        (false, None) => 3,
+        (false, Some(Verdict::Valid)) => 0,
+    })
 }
 
 fn decode_b64(s: &str) -> Option<Vec<u8>> {

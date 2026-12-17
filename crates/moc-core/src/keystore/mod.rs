@@ -7,6 +7,7 @@ mod discovery;
 #[cfg(windows)]
 pub mod pfx;
 pub mod pkcs11;
+pub mod pkcs11_host;
 #[cfg(windows)]
 pub mod windows;
 
@@ -151,7 +152,7 @@ pub fn open(identity: &Identity, secret: Option<&str>) -> Result<Box<dyn RawSign
         #[cfg(windows)]
         KeySource::Pfx { path } => Ok(Box::new(pfx::PfxSigner::open(path, secret.unwrap_or(""), identity.cert.key)?)),
         KeySource::Pkcs11 { library, slot, key_id, .. } => {
-            Ok(Box::new(pkcs11::Pkcs11Signer::open(library, *slot, key_id, secret, identity.cert.key)?))
+            pkcs11::open_signer(library, *slot, key_id, secret, identity.cert.key)
         }
         #[allow(unreachable_patterns)]
         _ => anyhow::bail!("nguồn khoá không được hỗ trợ trên hệ điều hành này"),

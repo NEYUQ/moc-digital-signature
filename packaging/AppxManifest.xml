@@ -60,6 +60,8 @@
               <uap:FileType>.docx</uap:FileType>
               <uap:FileType>.xlsx</uap:FileType>
               <uap:FileType>.xml</uap:FileType>
+              <uap:FileType>.p7s</uap:FileType>
+              <uap:FileType>.p7m</uap:FileType>
             </uap:SupportedFileTypes>
           </uap:FileTypeAssociation>
         </uap:Extension>

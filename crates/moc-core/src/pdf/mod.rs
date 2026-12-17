@@ -9,6 +9,7 @@ mod ltv;
 pub mod preview;
 mod serialize;
 mod sign;
+pub mod signatures;
 pub mod stamp;
 
 pub use inspect::{PageGeom, PasswordError, PdfInfo, inspect, inspect_with_password};

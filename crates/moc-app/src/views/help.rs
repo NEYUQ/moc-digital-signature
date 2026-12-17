@@ -159,6 +159,11 @@ impl MocApp {
                         "Mức B-B, B-T (có dấu thời gian) và B-LT (kiểm tra dài hạn). Con dấu tiếng Việt kèm ảnh chữ ký tay và con dấu đỏ, kéo thả và kéo giãn trên trang; ký nối tiếp nhiều người mà chữ ký trước vẫn hợp lệ.",
                     ))
                     .child(capability(
+                        "shield",
+                        "Kiểm tra chữ ký",
+                        "Mở PDF đã ký hoặc tệp .p7s để biết chữ ký còn nguyên vẹn không, ai ký, lúc nào, chứng thư có tin cậy và còn hiệu lực không — kể cả chữ ký do phần mềm khác tạo.",
+                    ))
+                    .child(capability(
                         "file",
                         "Ký mọi loại tệp",
                         "Word, Excel, XML, ZIP, ảnh… được ký rời thành tệp .p7s (CAdES) nằm cạnh tệp gốc; tệp gốc giữ nguyên.",
@@ -166,7 +171,7 @@ impl MocApp {
                     .child(capability(
                         "usb",
                         "USB Token và tệp PFX",
-                        "VNPT, Viettel, BKAV, FPT, MISA, CA2, VGCA… qua kho chứng thư Windows (hộp thoại PIN của hãng) hoặc thư viện PKCS#11. Danh sách được dò lại định kỳ.",
+                        "VNPT, Viettel, BKAV, FPT, MISA, CA2, VGCA… qua kho chứng thư Windows (hộp thoại PIN của hãng) hoặc thư viện PKCS#11 (chạy trong tiến trình riêng — driver lỗi không làm treo Mộc). Cắm token sau khi mở Mộc thì bấm Làm mới.",
                     ))
                     .child(capability(
                         "clock",
@@ -215,7 +220,7 @@ impl MocApp {
                     .child(step(
                         1,
                         "Cắm USB Token (hoặc thêm tệp PFX)",
-                        "Cài driver của nhà cung cấp trước. Danh sách chứng thư được dò lại khoảng 10 giây một lần; cũng có thể bấm Làm mới.",
+                        "Cài driver của nhà cung cấp trước. Mộc dò chứng thư một lần khi mở; cắm token sau đó thì bấm Làm mới ở trang Chứng thư số (hoặc bấm ô chứng thư ở bảng ký).",
                     ))
                     .child(step(
                         2,
@@ -285,12 +290,23 @@ impl MocApp {
                         "USB Token",
                         &[
                             "Mặc định Mộc ký qua kho chứng thư Windows — driver của hãng tự hiện hộp thoại PIN. Token chỉ có thư viện .dll, hoặc CSP cũ không ký được SHA-256: thêm thư viện PKCS#11 trong Cài đặt (Mộc tự dò ở System32 và thư mục cài đặt của hãng).",
+                            "Thư viện PKCS#11 của hãng được nạp trong một tiến trình con riêng. Driver treo hay lỗi thì Mộc chỉ dừng tiến trình đó (sau 30–60 giây) và báo lỗi, cửa sổ chính vẫn dùng được.",
                             "Cùng một chứng thư thấy được qua cả hai đường thì chỉ hiện một lần; chọn đường ký trong mục Chứng thư số. Khi driver báo không tìm thấy khóa, chứng thư lưu trong Windows được loại khỏi danh sách.",
+                        ],
+                    ))
+                    .child(topic(
+                        "Kiểm tra chữ ký",
+                        &[
+                            "Vào trang Kiểm tra chữ ký rồi kéo tệp vào (hoặc bấm nút khiên ở Lịch sử). Nhận PDF đã ký và chữ ký rời .p7s/.p7m; thả tệp gốc thì Mộc tự tìm tệp .p7s nằm cạnh, thả .p7s thì tự tìm tệp gốc để đối chiếu.",
+                            "Mỗi chữ ký được kiểm: toàn vẹn (nội dung không đổi kể từ khi ký), phạm vi (phần được sửa sau khi ký, nếu có), chuỗi chứng thư tới CA gốc tin cậy, thời hạn chứng thư lúc ký, trạng thái thu hồi (OCSP/CRL nhúng trong tệp trước, rồi hỏi trực tuyến) và dấu thời gian.",
+                            "Kết luận: Hợp lệ — mọi điều kiện đạt. Chưa xác định — nội dung nguyên vẹn nhưng chưa khẳng định được nguồn gốc hoặc trạng thái thu hồi (CA gốc lạ, mất mạng…). Không hợp lệ — tài liệu bị sửa, chữ ký sai hoặc chứng thư bị thu hồi trước khi ký.",
+                            "Gốc Vietnam National Root CA và gốc chuyên dùng Chính phủ (VGCA) có sẵn trong Mộc, không cần cài vào Windows. Tắt \"Kiểm tra trực tuyến\" để không ra mạng; khi đó chỉ dùng dữ liệu thu hồi nhúng trong tệp.",
                         ],
                     ))
                     .child(topic(
                         "Người nhận kiểm tra chữ ký",
                         &[
+                            "Gửi kèm hướng dẫn: người nhận có thể dùng chính Mộc (trang Kiểm tra chữ ký) hoặc phần mềm khác.",
                             "PDF: mở bằng Adobe Acrobat Reader, Foxit hoặc công cụ kiểm tra của cơ quan nhận; xem bảng Chữ ký. Gốc của CA Việt Nam (Vietnam National Root CA, gốc chuyên dùng VGCA) có thể cần được thêm vào danh sách tin cậy.",
                             ".p7s: phần mềm hỗ trợ CAdES, hoặc lệnh OpenSSL:",
                             "$ openssl cms -verify -binary -inform DER -in tep.docx.p7s -content tep.docx -noverify",
@@ -299,18 +315,19 @@ impl MocApp {
                     .child(topic(
                         "Dòng lệnh moc-cli",
                         &[
-                            "Liệt kê chứng thư, ký nhiều tệp, ký PDF có mật khẩu, kiểm tra TSA và trạng thái thu hồi:",
+                            "Liệt kê chứng thư, ký nhiều tệp, ký PDF có mật khẩu, kiểm tra TSA, trạng thái thu hồi và kiểm tra chữ ký:",
                             "$ moc-cli list",
                             "$ moc-cli sign hop-dong.pdf --cert 1 --stamp --ltv --tsa-auto",
                             "$ moc-cli sign mat.pdf --pdf-password-env MAT_KHAU_PDF",
                             "$ moc-cli tsa",
                             "$ moc-cli revocation chung-thu.cer",
+                            "$ moc-cli verify hop-dong_signed.pdf bao-cao.docx.p7s",
                         ],
                     ))
                     .child(topic(
                         "Khi gặp lỗi",
                         &[
-                            "Không thấy chứng thư: kiểm tra driver token đã cài, rút ra cắm lại rồi bấm làm mới. Chứng thư hết hạn được liệt kê nhưng không dùng để ký.",
+                            "Không thấy chứng thư: kiểm tra driver token đã cài, rút ra cắm lại rồi bấm Làm mới (Mộc không tự dò lại). Chứng thư hết hạn được liệt kê nhưng không dùng để ký.",
                             "Sai PIN: lô ký dừng ngay để tránh khoá token. Hầu hết token bị khoá sau 3–5 lần sai — khi đó cần liên hệ nhà cung cấp.",
                             "Dấu thời gian lỗi: thử máy chủ khác trong Cài đặt (nút Thử kết nối), hoặc tắt dấu thời gian nếu đang không có mạng.",
                         ],
@@ -325,7 +342,7 @@ impl MocApp {
                     .child(topic(
                         "Quyền riêng tư",
                         &[
-                            "Mộc không lưu mã PIN hay mật khẩu PDF. Ra mạng chỉ có: giá trị băm gửi tới TSA, số hiệu chứng thư gửi tới máy chủ OCSP, việc tải chứng thư/CRL công khai của CA, và kiểm tra bản cập nhật với Microsoft Store.",
+                            "Mộc không lưu mã PIN hay mật khẩu PDF. Ra mạng chỉ có: giá trị băm gửi tới TSA, số hiệu chứng thư gửi tới máy chủ OCSP (khi ký B-LT hoặc kiểm tra chữ ký trực tuyến), việc tải chứng thư/CRL công khai của CA, và kiểm tra bản cập nhật với Microsoft Store.",
                         ],
                     )),
             )

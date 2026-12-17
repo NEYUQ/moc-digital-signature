@@ -133,6 +133,8 @@ pub struct Settings {
     pub stamp_style: StampStyle,
     /// Ảnh chữ ký tay / con dấu theo thumbprint chứng thư.
     pub stamp_images: BTreeMap<String, StampImageFiles>,
+    /// Kiểm tra chữ ký: được dùng mạng (OCSP/CRL, tải CA thiếu).
+    pub verify_online: bool,
 }
 
 impl Default for Settings {
@@ -160,6 +162,7 @@ impl Default for Settings {
             update_required_for: None,
             stamp_style: StampStyle::default(),
             stamp_images: BTreeMap::new(),
+            verify_online: true,
         }
     }
 }

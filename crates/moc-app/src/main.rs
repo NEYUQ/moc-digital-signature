@@ -21,6 +21,11 @@ fn main() {
     if let Some(code) = moc_core::pdf::preview::run_worker(&args) {
         std::process::exit(code);
     }
+    // Tiến trình con giữ thư viện PKCS#11 của token (xem keystore::pkcs11_host).
+    if let Some(code) = moc_core::keystore::pkcs11_host::run_host(&args) {
+        std::process::exit(code);
+    }
+    moc_core::keystore::pkcs11_host::enable_isolation();
 
     application().with_assets(ui::Assets).with_quit_mode(QuitMode::LastWindowClosed).run(|cx: &mut App| {
         ui::bind_keys(cx);

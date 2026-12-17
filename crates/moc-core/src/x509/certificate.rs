@@ -129,6 +129,15 @@ pub struct RawCert {
     /// Khoá công khai (nội dung BIT STRING, bỏ byte số bit thừa) — để tính
     /// issuerKeyHash trong yêu cầu OCSP.
     pub public_key: Vec<u8>,
+    /// Subject Key Identifier (để khớp SignerInfo dạng `[0] SKI`).
+    pub ski: Option<Vec<u8>>,
+    /// Extended Key Usage (OID); rỗng nếu chứng thư không có phần mở rộng này.
+    pub eku: Vec<String>,
+    /// Phần được ký (TBSCertificate, nguyên byte), thuật toán và chữ ký của
+    /// CA cấp trên — để tự kiểm chứng thư máy chủ OCSP.
+    pub tbs: Vec<u8>,
+    pub sig_alg: Vec<u8>,
+    pub signature: Vec<u8>,
 }
 
 impl RawCert {
@@ -136,6 +145,10 @@ impl RawCert {
         let cert = asn1::parse(der_bytes).context("chứng thư không phải DER hợp lệ")?;
         let parts = cert.children()?;
         let tbs = parts.first().ok_or_else(|| anyhow!("thiếu TBSCertificate"))?;
+        let outer_sig_alg = parts.get(1).map(|t| t.raw.to_vec()).unwrap_or_default();
+        let outer_sig = parts.get(2).and_then(|t| t.value.get(1..)).map(<[u8]>::to_vec).unwrap_or_default();
+        let mut ski = None;
+        let mut eku = Vec::new();
         let mut f = tbs.children()?.into_iter().peekable();
         if f.peek().is_some_and(|t| t.tag == 0xA0) {
             f.next(); // version
@@ -172,6 +185,15 @@ impl RawCert {
                         // digitalSignature (bit 0) hoặc nonRepudiation (bit 1)
                         digital_signature = Some(ku & 0xC0 != 0);
                     }
+                    if e.first().map(|o| o.oid_string()).as_deref() == Some("2.5.29.14") {
+                        ski = asn1::parse(e.last().unwrap().value).ok().map(|k| k.value.to_vec());
+                    }
+                    if e.first().map(|o| o.oid_string()).as_deref() == Some(OID_EKU) {
+                        // ExtKeyUsageSyntax ::= SEQUENCE OF OBJECT IDENTIFIER
+                        if let Ok(list) = asn1::parse(e.last().unwrap().value).and_then(|s| s.children()) {
+                            eku = list.iter().map(|o| o.oid_string()).collect();
+                        }
+                    }
                     if e.first().map(|o| o.oid_string()).as_deref() == Some(OID_AIA) {
                         let v = e.last().unwrap().value;
                         ca_issuers = parse_aia(v, OID_CA_ISSUERS).unwrap_or_default();
@@ -200,10 +222,18 @@ impl RawCert {
             ocsp,
             crl_urls,
             public_key,
+            ski,
+            eku,
+            tbs: tbs.raw.to_vec(),
+            sig_alg: outer_sig_alg,
+            signature: outer_sig,
         })
     }
 }
 
+const OID_EKU: &str = "2.5.29.37";
+/// id-kp-OCSPSigning: chứng thư được phép ký phản hồi OCSP thay CA (RFC 6960 §4.2.2.2).
+pub const OID_EKU_OCSP_SIGNING: &str = "1.3.6.1.5.5.7.3.9";
 const OID_AIA: &str = "1.3.6.1.5.5.7.1.1";
 const OID_CA_ISSUERS: &str = "1.3.6.1.5.5.7.48.2";
 const OID_OCSP: &str = "1.3.6.1.5.5.7.48.1";

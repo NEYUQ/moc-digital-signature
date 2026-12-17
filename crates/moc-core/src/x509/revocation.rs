@@ -122,6 +122,19 @@ pub fn collect(targets: &[Vec<u8>], pool: &[Vec<u8>]) -> Result<ValidationData> 
     Ok(vd)
 }
 
+/// Lỗi mạng gọn cho người đọc (ureq in cả chuỗi lỗi hệ điều hành).
+fn net_error(url: &str, e: ureq::Error) -> anyhow::Error {
+    let host = url.split("://").nth(1).and_then(|r| r.split('/').next()).unwrap_or(url);
+    match e {
+        ureq::Error::Status(code, _) => anyhow!("{host} trả mã lỗi {code}"),
+        ureq::Error::Transport(t) => match t.kind() {
+            ureq::ErrorKind::Dns => anyhow!("không tìm thấy máy chủ {host}"),
+            ureq::ErrorKind::Io if t.to_string().contains("timed out") => anyhow!("{host} không trả lời (hết giờ)"),
+            _ => anyhow!("không kết nối được {host}"),
+        },
+    }
+}
+
 // ------------------------------------------------------------------ OCSP
 
 /// CertID (SHA-1 — thuật toán mọi máy chủ OCSP đều nhận).
@@ -142,7 +155,13 @@ pub fn build_ocsp_request(cert: &RawCert, issuer: &RawCert) -> Vec<u8> {
     seq(&[&tbs])
 }
 
-fn ocsp(cert: &RawCert, issuer: &RawCert) -> Result<(Vec<u8>, Vec<Vec<u8>>)> {
+/// Hỏi lần lượt các máy chủ OCSP của chứng thư; `accept` kiểm phản hồi,
+/// trả `Ok` để dừng. Lỗi [`Revoked`] từ `accept` được trả ngay.
+pub(crate) fn fetch_ocsp<T>(
+    cert: &RawCert,
+    issuer: &RawCert,
+    mut accept: impl FnMut(&[u8]) -> Result<T>,
+) -> Result<(Vec<u8>, T)> {
     if cert.ocsp.is_empty() {
         bail!("chứng thư không ghi máy chủ OCSP");
     }
@@ -157,17 +176,21 @@ fn ocsp(cert: &RawCert, issuer: &RawCert) -> Result<(Vec<u8>, Vec<Vec<u8>>)> {
                 b
             }
             Err(e) => {
-                last = anyhow!("{e}");
+                last = net_error(url, e);
                 continue;
             }
         };
-        match check_ocsp(&body, &cert.serial) {
-            Ok(certs) => return Ok((body, certs)),
+        match accept(&body) {
+            Ok(v) => return Ok((body, v)),
             Err(e) if e.is::<Revoked>() => return Err(e),
             Err(e) => last = e.context(url.clone()),
         }
     }
     Err(last)
+}
+
+fn ocsp(cert: &RawCert, issuer: &RawCert) -> Result<(Vec<u8>, Vec<Vec<u8>>)> {
+    fetch_ocsp(cert, issuer, |body| check_ocsp(body, &cert.serial))
 }
 
 /// Kiểm phản hồi OCSP: thành công, đúng số hiệu, trạng thái tốt. Trả về các
@@ -232,6 +255,11 @@ fn strip_zero(b: &[u8]) -> &[u8] {
 // ------------------------------------------------------------------- CRL
 
 fn crl(cert: &RawCert) -> Result<Vec<u8>> {
+    fetch_crl(cert, |der| check_crl(der, cert)).map(|(der, ())| der)
+}
+
+/// Tải CRL theo CRL Distribution Points; `accept` kiểm, trả `Ok` để dừng.
+pub(crate) fn fetch_crl<T>(cert: &RawCert, mut accept: impl FnMut(&[u8]) -> Result<T>) -> Result<(Vec<u8>, T)> {
     if cert.crl_urls.is_empty() {
         bail!("chứng thư không ghi địa chỉ CRL");
     }
@@ -244,13 +272,13 @@ fn crl(cert: &RawCert) -> Result<Vec<u8>> {
                 b
             }
             Err(e) => {
-                last = anyhow!("{e}");
+                last = net_error(url, e);
                 continue;
             }
         };
         let der = if body.starts_with(b"-----BEGIN") { pem_crl(&body).unwrap_or_default() } else { body };
-        match check_crl(&der, cert) {
-            Ok(()) => return Ok(der),
+        match accept(&der) {
+            Ok(v) => return Ok((der, v)),
             Err(e) if e.is::<Revoked>() => return Err(e),
             Err(e) => last = e.context(url.clone()),
         }

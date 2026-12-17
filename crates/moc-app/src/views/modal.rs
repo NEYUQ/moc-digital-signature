@@ -23,8 +23,12 @@ impl MocApp {
                     }
                     SecretPurpose::AddPfx(_) => ("Mở tệp PFX", "Mật khẩu tệp PFX", "Mở"),
                     SecretPurpose::PdfPassword(_) => ("Mở PDF có mật khẩu", "Mật khẩu PDF", "Mở"),
+                    SecretPurpose::VerifyPassword(_) => ("Mở PDF có mật khẩu", "Mật khẩu PDF", "Kiểm tra"),
                 };
                 let note = match purpose {
+                    SecretPurpose::VerifyPassword(_) => {
+                        "Cần mật khẩu mở tệp để đọc lý do, nơi ký trong chữ ký. Mộc chỉ giữ mật khẩu trong lúc ứng dụng đang mở."
+                    }
                     SecretPurpose::PdfPassword(_) => {
                         "Nhập mật khẩu mở tệp, hoặc mật khẩu chủ sở hữu nếu tệp cấm thêm chữ ký. Tệp đã ký vẫn giữ nguyên mật khẩu như tệp gốc; Mộc chỉ giữ mật khẩu trong lúc ứng dụng đang mở."
                     }
@@ -35,7 +39,7 @@ impl MocApp {
                         .current_identity()
                         .map(|i| format!("{} · {}", i.cert.subject_cn, i.source.detail()))
                         .unwrap_or_default(),
-                    SecretPurpose::AddPfx(p) | SecretPurpose::PdfPassword(p) => {
+                    SecretPurpose::AddPfx(p) | SecretPurpose::PdfPassword(p) | SecretPurpose::VerifyPassword(p) => {
                         p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
                     }
                 };

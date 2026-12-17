@@ -1,0 +1,6 @@
+OCSP (test chu ky phan hoi, verify/revocation.rs): CA thu "Test OCSP CA" tu ky;
+ocsp-signer.der (serial 0x3001, EKU emailProtection) la chung thu can kiem.
+ocsp-forged.der: phan hoi "good" do CHINH ocsp-signer ky (ke gian) - phai bi tu choi.
+ocsp-delegated.der: phan hoi "good" do may chu OCSP co EKU OCSPSigning (serial 0x3002) ky - phai duoc nhan.
+Tao bang: openssl ocsp -index idx -CA ca.pem -rsigner <cert> -rkey <khoa> -reqin req.der -respout ... -no_nonce
+(khoa khong luu trong repo).

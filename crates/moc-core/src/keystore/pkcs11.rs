@@ -131,15 +131,65 @@ pub fn discover_libraries() -> Vec<Pkcs11Library> {
     out
 }
 
-/// Thư viện có xuất hàm C_GetFunctionList (tức là module PKCS#11) không?
+/// Thư viện có xuất hàm C_GetFunctionList (tức là module PKCS#11) và đúng
+/// kiến trúc của tiến trình này không? Đọc bảng export trong tệp PE chứ
+/// không nạp DLL: nạp là chạy `DllMain` của hãng — có driver treo ngay ở đó.
 pub fn is_pkcs11_module(path: &Path) -> bool {
-    // SAFETY: nạp DLL để đọc bảng export; module PKCS#11 hợp lệ không có
-    // tác dụng phụ khi nạp.
-    unsafe {
-        libloading::Library::new(path)
-            .map(|lib| lib.get::<unsafe extern "C" fn()>(b"C_GetFunctionList\0").is_ok())
-            .unwrap_or(false)
+    std::fs::read(path).is_ok_and(|b| pe_exports(&b, b"C_GetFunctionList"))
+}
+
+#[cfg(target_arch = "x86_64")]
+const PE_MACHINE: u16 = 0x8664;
+#[cfg(target_arch = "aarch64")]
+const PE_MACHINE: u16 = 0xAA64;
+#[cfg(target_arch = "x86")]
+const PE_MACHINE: u16 = 0x014C;
+
+/// Tệp PE `b` (cùng kiến trúc với tiến trình) có xuất hàm tên `name` không.
+pub(crate) fn pe_exports(b: &[u8], name: &[u8]) -> bool {
+    pe_export_names(b).is_some_and(|names| names.contains(&name))
+}
+
+fn pe_export_names(b: &[u8]) -> Option<Vec<&[u8]>> {
+    let u16_at = |o: usize| Some(u16::from_le_bytes(b.get(o..o + 2)?.try_into().ok()?));
+    let u32_at = |o: usize| Some(u32::from_le_bytes(b.get(o..o + 4)?.try_into().ok()?));
+    if b.get(..2)? != b"MZ" {
+        return None;
     }
+    let pe = u32_at(0x3C)? as usize;
+    if b.get(pe..pe + 4)? != b"PE\0\0" || u16_at(pe + 4)? != PE_MACHINE {
+        return None;
+    }
+    let sections = u16_at(pe + 6)? as usize;
+    let opt = pe + 24;
+    let opt_size = u16_at(pe + 20)? as usize;
+    let dirs = match u16_at(opt)? {
+        0x10B => opt + 96,
+        0x20B => opt + 112,
+        _ => return None,
+    };
+    let export_rva = u32_at(dirs)?;
+    if export_rva == 0 {
+        return None;
+    }
+    let table = opt + opt_size;
+    let to_off = |rva: u32| -> Option<usize> {
+        (0..sections.min(96)).find_map(|i| {
+            let s = table + i * 40;
+            let (vsize, va, raw_size, raw) = (u32_at(s + 8)?, u32_at(s + 12)?, u32_at(s + 16)?, u32_at(s + 20)?);
+            (rva >= va && rva - va < vsize.max(raw_size)).then(|| (rva - va + raw) as usize)
+        })
+    };
+    let dir = to_off(export_rva)?;
+    let count = (u32_at(dir + 24)? as usize).min(1 << 16);
+    let names = to_off(u32_at(dir + 32)?)?;
+    let mut out = Vec::with_capacity(count);
+    for i in 0..count {
+        let at = to_off(u32_at(names + i * 4)?)?;
+        let rest = b.get(at..)?;
+        out.push(&rest[..rest.iter().position(|c| *c == 0)?]);
+    }
+    Some(out)
 }
 
 fn friendly(e: PError) -> anyhow::Error {
@@ -209,8 +259,42 @@ fn build_chain(leaf: &[u8], pool: &[Vec<u8>]) -> Vec<Vec<u8>> {
     chain
 }
 
+/// Một chứng thư người dùng đọc được trên token — dạng thô, đi qua được
+/// ranh giới tiến trình.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct TokenCert {
+    pub der: Vec<u8>,
+    pub chain: Vec<Vec<u8>>,
+    pub slot: u64,
+    pub token_label: String,
+    pub key_id: Vec<u8>,
+}
+
 /// Liệt kê chứng thư trên mọi token đang cắm, qua một thư viện PKCS#11.
+/// Khi đã bật [`super::pkcs11_host::enable_isolation`], thư viện chạy trong
+/// tiến trình con — driver treo hay sập không kéo theo Mộc.
 pub fn list_identities(library: &Path) -> Result<Vec<Identity>> {
+    let certs = match super::pkcs11_host::host_exe() {
+        Some(exe) => super::pkcs11_host::Host::start(exe, library)?.list()?,
+        None => list_local(library)?,
+    };
+    Ok(certs
+        .into_iter()
+        .filter_map(|c| {
+            let info = CertInfo::parse(&c.der).ok()?;
+            let source = KeySource::Pkcs11 {
+                library: library.to_path_buf(),
+                slot: c.slot,
+                token_label: c.token_label,
+                key_id: c.key_id,
+            };
+            Some(Identity::new(info, c.chain, source))
+        })
+        .collect())
+}
+
+/// Đọc chứng thư ngay trong tiến trình này (tiến trình con gọi hàm này).
+pub(crate) fn list_local(library: &Path) -> Result<Vec<TokenCert>> {
     let ctx = load(library)?;
     let mut out = Vec::new();
     for slot in ctx.get_slots_with_token().map_err(friendly)? {
@@ -224,16 +308,35 @@ pub fn list_identities(library: &Path) -> Result<Vec<Identity>> {
             if info.self_signed || !info.can_sign || id.is_empty() && certs.len() > 1 {
                 continue;
             }
-            let source = KeySource::Pkcs11 {
-                library: library.to_path_buf(),
+            out.push(TokenCert {
+                der: der.clone(),
+                chain: build_chain(der, &pool),
                 slot: slot.id(),
                 token_label: label.clone(),
                 key_id: id.clone(),
-            };
-            out.push(Identity::new(info, build_chain(der, &pool), source));
+            });
         }
     }
     Ok(out)
+}
+
+/// Mở phiên ký trên token: trong tiến trình con nếu đã bật cô lập.
+pub fn open_signer(
+    library: &Path,
+    slot: u64,
+    key_id: &[u8],
+    pin: Option<&str>,
+    alg: KeyAlgorithm,
+) -> Result<Box<dyn RawSigner>> {
+    let pin = pin.ok_or_else(|| anyhow!("Cần nhập mã PIN"))?;
+    match super::pkcs11_host::host_exe() {
+        Some(exe) => {
+            let mut host = super::pkcs11_host::Host::start(exe, library)?;
+            host.open(slot, key_id, pin, alg)?;
+            Ok(Box::new(super::pkcs11_host::RemoteSigner::new(host, alg)))
+        }
+        None => Ok(Box::new(Pkcs11Signer::open(library, slot, key_id, Some(pin), alg)?)),
+    }
 }
 
 pub struct Pkcs11Signer {
@@ -288,5 +391,20 @@ impl RawSigner for Pkcs11Signer {
 impl Drop for Pkcs11Signer {
     fn drop(&mut self) {
         let _ = self.session.logout();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_pe_exports_without_loading() {
+        let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
+        let kernel32 = std::fs::read(Path::new(&windir).join("System32").join("kernel32.dll")).unwrap();
+        assert!(pe_exports(&kernel32, b"CreateFileW"));
+        assert!(!pe_exports(&kernel32, b"C_GetFunctionList"));
+        assert!(!pe_exports(b"MZ khong phai PE", b"CreateFileW"));
+        assert!(!is_pkcs11_module(&Path::new(&windir).join("notepad.exe")));
     }
 }

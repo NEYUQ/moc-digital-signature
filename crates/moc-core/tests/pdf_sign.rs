@@ -300,12 +300,33 @@ mod encrypted {
             // Ký thêm lần nữa (bằng mật khẩu chủ sở hữu).
             let twice = sign_with(&out, Some("owner")).unwrap();
             assert_eq!(moc_core::pdf::inspect_with_password(&twice, Some("user")).unwrap().signature_count, 2);
+            #[cfg(windows)]
+            check_verifier_reads_encrypted(&twice, algo);
 
             if let Ok(dir) = std::env::var("MOC_TEST_OUT") {
                 std::fs::write(format!("{dir}/enc-{algo:?}.pdf"), &twice).unwrap();
                 std::fs::write(format!("{dir}/orig-{algo:?}.pdf"), &pdf).unwrap();
             }
         }
+    }
+
+    /// Bộ kiểm tra đọc được chữ ký trong tệp mã hoá: trường chữ được giải mã,
+    /// giá trị băm khớp (chỉ giá trị chữ ký là giả nên sai).
+    #[cfg(windows)]
+    fn check_verifier_reads_encrypted(pdf: &[u8], algo: Algo) {
+        use moc_core::verify::{CheckState, VerifyOptions, verify_pdf};
+        let opts = VerifyOptions { password: Some("user".into()), ..Default::default() };
+        let rep = verify_pdf(pdf, &opts).unwrap_or_else(|e| panic!("{algo:?}: {e:#}"));
+        assert_eq!(rep.signatures.len(), 2, "{algo:?}");
+        for s in &rep.signatures {
+            assert_eq!(s.reason.as_deref(), Some("Kiểm thử"), "{algo:?}");
+            assert_eq!(s.location.as_deref(), Some("Hà Nội"), "{algo:?}");
+            let integrity = s.checks.iter().find(|c| c.label == "Toàn vẹn").unwrap();
+            assert_eq!(integrity.state, CheckState::Fail);
+            assert!(integrity.detail.contains("không khớp với chứng thư"), "{algo:?}: {}", integrity.detail);
+        }
+        let scope = rep.signatures[0].checks.iter().find(|c| c.label == "Phạm vi").unwrap();
+        assert_eq!(scope.state, CheckState::Pass, "{algo:?}: {}", scope.detail);
     }
 
     #[test]

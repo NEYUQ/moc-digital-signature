@@ -18,6 +18,7 @@ impl MocApp {
             ),
             Page::Certs => ("Chứng thư số", "USB Token, kho chứng thư Windows và tệp PFX".into()),
             Page::History => ("Lịch sử ký", format!("{} lần ký gần nhất", self.history.len())),
+            Page::Verify => ("Kiểm tra chữ ký", "PDF đã ký và chữ ký rời .p7s — toàn vẹn, chứng thư, thu hồi".into()),
             Page::Settings => ("Cài đặt", "Đầu ra, dấu thời gian, kiểm tra dài hạn và thư viện token".into()),
             Page::Help => ("Hướng dẫn", "Mộc làm được gì và cách dùng".into()),
         };

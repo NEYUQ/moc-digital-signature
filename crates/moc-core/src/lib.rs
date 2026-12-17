@@ -9,6 +9,7 @@
 //! | [`keystore`]| Nguồn khoá: kho Windows, PKCS#11 (USB Token), PFX |
 //! | [`cms`]     | CMS/CAdES, dấu thời gian RFC 3161 |
 //! | [`pdf`]     | PAdES B-B/B-T/B-LT: incremental update, con dấu tiếng Việt, PDF có mật khẩu, xem trước |
+//! | [`verify`]  | Kiểm tra chữ ký: PDF, .p7s, dấu thời gian, chuỗi tin cậy, thu hồi |
 //! | [`config`]  | Cài đặt và lịch sử |
 //!
 //! Luồng ký: [`keystore::discover`] → [`keystore::open`] → [`sign_file`].
@@ -20,6 +21,8 @@ pub mod detached;
 mod job;
 pub mod keystore;
 pub mod pdf;
+#[cfg(windows)]
+pub mod verify;
 pub mod x509;
 
 pub use config::{HistoryEntry, Settings};

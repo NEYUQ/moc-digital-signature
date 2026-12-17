@@ -8,11 +8,13 @@ mod signing;
 mod stamp;
 mod stamp_style;
 mod update;
+mod verify;
 mod zoom;
 
 pub use model::*;
 pub use stamp_style::{Resize, StampAssets};
 pub use update::UpdateState;
+pub use verify::verifiable;
 pub use zoom::{PREVIEW_PAD, Pan, ZOOM_MAX, ZOOM_MIN, Zoom, ZoomAnchor, wheel_factor};
 
 use crate::ui::TextInput;
@@ -84,6 +86,8 @@ pub struct MocApp {
     pub secret: Entity<TextInput>,
 
     pub history: Vec<HistoryEntry>,
+    /// Tệp trên trang Kiểm tra chữ ký (mới nhất trước).
+    pub verify_items: Vec<VerifyItem>,
     pub detected_libs: Vec<Pkcs11Library>,
 
     /// Bản cập nhật trên Microsoft Store (xem `update.rs`).
@@ -159,6 +163,7 @@ impl MocApp {
             tsa_probe: None,
             secret,
             history: config::load_history(),
+            verify_items: Vec::new(),
             detected_libs: Vec::new(),
             update,
             update_installing: false,
@@ -166,12 +171,17 @@ impl MocApp {
         };
         app.stamp_pos = app.default_stamp_pos();
         app.rescan(cx);
-        app.start_identity_checks(cx);
         app.start_update_checks(cx);
         // Tệp truyền qua dòng lệnh (Open with… / kéo thả lên biểu tượng).
+        // Chữ ký rời .p7s mở bằng Mộc thì kiểm tra; tệp khác thì đưa vào danh sách ký.
         let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).filter(|p| p.is_file()).collect();
-        if !args.is_empty() {
-            app.add_files(args, cx);
+        let (to_verify, to_sign): (Vec<PathBuf>, Vec<PathBuf>) =
+            args.into_iter().partition(|p| verifiable(p) && !moc_core::is_pdf(p));
+        if !to_sign.is_empty() {
+            app.add_files(to_sign, cx);
+        }
+        if !to_verify.is_empty() {
+            app.add_verify_files(to_verify, cx);
         }
         let _ = window;
         app

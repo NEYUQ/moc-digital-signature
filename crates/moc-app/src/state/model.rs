@@ -1,6 +1,7 @@
 //! Kiểu dữ liệu của trạng thái giao diện.
 
 use gpui::{Image, Pixels, Point, SharedString};
+use moc_core::verify::Report;
 use moc_core::{PasswordError, PdfInfo};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -10,6 +11,7 @@ pub enum Page {
     Sign,
     Certs,
     History,
+    Verify,
     Settings,
     Help,
 }
@@ -91,6 +93,27 @@ pub enum SecretPurpose {
     AddPfx(PathBuf),
     /// Mật khẩu mở một tệp PDF.
     PdfPassword(PathBuf),
+    /// Mật khẩu mở PDF cần kiểm tra chữ ký.
+    VerifyPassword(PathBuf),
+}
+
+/// Một tệp trên trang Kiểm tra chữ ký.
+pub struct VerifyItem {
+    pub path: PathBuf,
+    pub name: SharedString,
+    pub status: VerifyStatus,
+    /// Đang mở rộng phần chi tiết.
+    pub expanded: bool,
+    /// Mật khẩu PDF (chỉ trong bộ nhớ).
+    pub password: Option<String>,
+}
+
+pub enum VerifyStatus {
+    Checking,
+    Done(Arc<Report>),
+    Failed(String),
+    /// PDF có mật khẩu: chưa nhập / nhập sai.
+    Locked(PasswordError),
 }
 
 pub enum Modal {

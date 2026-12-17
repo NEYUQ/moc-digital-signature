@@ -6,7 +6,7 @@ Mộc: ứng dụng ký số tài liệu cho Windows, Rust + GPUI 0.3. Người 
 
 ```powershell
 cargo run --release                          # app (default-member là moc-app → moc.exe)
-cargo run --release -p moc-cli -- list       # CLI: list | sign | tsa | chain | inspect | revocation
+cargo run --release -p moc-cli -- list       # CLI: list | sign | tsa | chain | inspect | revocation | verify
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
@@ -21,12 +21,12 @@ powershell -ExecutionPolicy Bypass -File scripts/package.ps1                    
 ## Bố cục
 
 ```
-crates/moc-core/src/   asn1/ x509/ (gồm revocation.rs: OCSP/CRL) keystore/ cms/ pdf/ (ltv.rs: /DSS, crypt.rs: mã hoá) config/ detached.rs job.rs
+crates/moc-core/src/   asn1/ x509/ (gồm revocation.rs: OCSP/CRL; roots/: gốc VN nhúng sẵn) keystore/ (pkcs11_host.rs: tiến trình con) cms/ pdf/ (ltv.rs: /DSS, crypt.rs: mã hoá, signatures.rs: đọc chữ ký có sẵn) verify/ (kiểm tra chữ ký) config/ detached.rs job.rs
 crates/moc-cli/src/    main.rs (clap)
 crates/moc-app/src/    state/ (logic, MocApp; update.rs = cập nhật; zoom.rs = thu phóng xem trước) · views/ (giao diện; mod.rs = Layout co giãn; help.rs = trang Hướng dẫn) · ui/ (thành phần, gồm tooltip) · store.rs (Windows.Services.Store) · theme.rs
 packaging/             AppxManifest.xml (danh tính gói lấy từ Partner Center) + Assets/ (logo do scripts/make-logos.ps1 vẽ)
 crates/moc-app/assets/icons/   SVG vẽ tay; thêm icon thì đăng ký trong ui/assets.rs (macro icons!)
-crates/moc-core/tests/         test tích hợp PDF (chữ ký giả, fixture test-signer.der, PDF mã hoá tạo bằng lopdf; crl*.der cho test CRL)
+crates/moc-core/tests/         test tích hợp PDF (chữ ký giả, fixture test-signer.der, PDF mã hoá tạo bằng lopdf; crl*.der cho test CRL); verify.rs + fixtures/verify/ (CA thử, PDF/.p7s ký thật bằng PFX thử)
 scripts/verify.py              kiểm tra ngoài
 ```
 
@@ -40,6 +40,9 @@ scripts/verify.py              kiểm tra ngoài
 - **Xem trước PDF** (`views/sign/preview.rs`, `state/zoom.rs`): `Zoom::Fit` (mặc định, co theo cửa sổ) hoặc `Zoom::Ratio` (1.0 = 100% = 96/72 px/pt). Ctrl + lăn/chụm ngón giữ điểm dưới con trỏ qua `ZoomAnchor` → `apply_zoom_anchor` trong lúc vẽ. Handler Ctrl + lăn phải nằm ở phần tử **con** của khung `overflow_scroll` (con chạy trước, `stop_propagation` chặn cuộn); khung cuộn cần `items_start()` — để `stretch` thì nội dung bị ép bằng khung, mất phần tràn để cuộn. Phím tắt Ctrl + = / − / 0 cần focus: vùng xem trước giữ `preview_focus`. Ảnh trang dựng lại theo bậc `preview_tier` (bề rộng × DPI, 1100–4800 px).
 - **Mẫu con dấu** (`pdf/stamp.rs`, app `state/stamp_style.rs`): `StampStyle` (kiểu, dòng thông tin, nhãn, ngày, cỡ pt) lưu ở `Settings::stamp_style`; ảnh theo thumbprint ở `Settings::stamp_images` → `%APPDATA%\Moc\stamps\{thumb}-{chu-ky|con-dau}.png` (đã xử lý: thu ≤ 1000 px, bỏ nền trắng, cắt lề). Bố cục **chỉ** tính ở `stamp_layout` — cả bản xem trước (`render_stamp_overlay`) lẫn PDF (`appearance::stamp_content`) dùng chung, đổi một chỗ là khớp cả hai. Ảnh vào PDF là Image XObject + `/SMask`. Kiểu cần ảnh mà chưa có ảnh → rơi về chỉ chữ. Giao diện: bảng bên chỉ giữ việc của lần ký (xem nhanh, trang, lý do/nơi ký, Bảo mật thu gọn); mọi tuỳ chỉnh mẫu nằm trong hộp thoại `Modal::StampStyle` (`views/stamp_style.rs`), mở từ "Sửa mẫu" hoặc Cài đặt. Hình con dấu vẽ một chỗ: `views/sign/stamp_view.rs::stamp_paint`. `StampPlacement` có `w ≤ 0` → lõi tự lấy cỡ của mẫu, đặt góc dưới-phải (CLI dùng).
 - **Bố cục co giãn** (`views::Layout::for_width`): bề rộng thanh bên/danh sách/bảng tuỳ chọn theo bề rộng cửa sổ (< 1180 px: thanh bên chỉ biểu tượng + tooltip). Cửa sổ tối thiểu `MIN_WINDOW_W × MIN_WINDOW_H` (900 × 600, `main.rs`); test `preview_keeps_room_at_every_width` giữ ≥ 320 px cho trang PDF. Chiều cao vùng xem trước trừ `TOPBAR_H`, `BANNER_H` (khi dải cập nhật hiện) và thanh trang — đổi các khối này thì sửa hằng số tương ứng.
+- **PKCS#11 ở tiến trình con** (`keystore/pkcs11_host.rs`): `main` của app và CLI phải gọi `pkcs11_host::run_host(&args)` sớm rồi `enable_isolation()`; không có `host_exe()` (test) thì chạy trong tiến trình. Giao thức khung u32 LE + JSON; thời hạn List 30 s, Open/Sign 60 s → giết con. `is_pkcs11_module` đọc bảng export PE, **không** `LoadLibrary`. Thêm thao tác PKCS#11 mới = thêm `Request`/`Reply`, không gọi cryptoki trong tiến trình chính.
+- **Kiểm tra chữ ký** (`verify/`, `pdf/signatures.rs`, app `state/verify.rs` + `views/verify.rs`, CLI `verify`): chỉ Windows (CNG + `CertGetCertificateChain`). Gốc tin cậy thêm = `x509/roots/*.der` (Vietnam National Root CA, VGCA G2) + `VerifyOptions::extra_roots`. Thứ tự mục kiểm cố định: Toàn vẹn, Phạm vi, Chứng thư, Thời hạn, Thu hồi, Dấu thời gian; kết luận ở `verify/mod.rs::finish`. Fixture tạo lại: OpenSSL + `moc-cli sign` với `APPDATA` trỏ thư mục rỗng (không lọt liên hệ/nơi ký của người dùng). `Settings::verify_online` mặc định bật.
+- **Dò chứng thư** (`state/identities.rs::rescan`): chỉ khi mở app, bấm Làm mới, đổi PFX/thư viện, hoặc bấm ký/ô chứng thư khi chưa có chứng thư. **Không** dò định kỳ hay tự dò sau lỗi ký (người dùng thấy "Đang dò thiết bị…" nhảy liên tục) — lỗi ký không do PIN thì toast kèm `CHECK_TOKEN_HINT`.
 - **Trang Hướng dẫn** (`views/help.rs`): thêm/đổi tính năng thì cập nhật cả thẻ "Mộc làm được gì" và phần chi tiết, cùng README.
 
 ## Quy tắc khi làm việc
@@ -82,5 +85,7 @@ scripts/verify.py              kiểm tra ngoài
 
 - Store: danh tính gói đã điền (app "Mộc Ký số", Store ID `9NTCSD0GMBRP`, tài khoản Partner Center cá nhân, tenant Entra `kymonos1gmail.onmicrosoft.com`); `PublisherDisplayName` "Zoro Co" (đã duyệt). Tiền tố `Name` (`CngtycphncngnghIZISoftwar.`) gắn với tài khoản — xoá app đặt lại cũng không đổi. Chưa thử cài gói (cần ký thử hoặc Developer Mode) và chưa thử luồng cập nhật thật (chỉ chạy được với app cài từ Store).
 - Ký từ xa (SmartCA/MySign), PAdES B-LTA (dấu thời gian tài liệu), `/VRI` trong `/DSS`.
+- Ký qua PKCS#11 ở tiến trình con chưa thử với token thật (liệt kê đã chạy với VNPT `vnptca_p11_v8.dll`).
+- Kiểm tra chữ ký: chưa kiểm chính sách chứng thư (QC statements) hay danh sách tin cậy của Bộ TT&TT; chưa kiểm XML ký (XAdES).
 - Quy tắc TSA có sẵn mới chỉ có VGCA (`cms::VENDOR_TSA`) — chỉ thêm máy chủ đã thử chạy được (`moc-cli tsa <url>`).
 - B-LT chưa thử với token thật (VNPT có OCSP) — chạy `moc-cli sign … --ltv` trong terminal của người dùng.

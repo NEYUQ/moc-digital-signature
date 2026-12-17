@@ -11,6 +11,7 @@ mod stamp_style;
 mod titlebar;
 mod toasts;
 mod update;
+mod verify;
 
 use crate::state::{MocApp, Modal, Page, Zoom};
 use crate::theme as t;
@@ -69,6 +70,7 @@ impl Render for MocApp {
             Page::Sign => self.render_sign(window, cx),
             Page::Certs => self.render_certs(window, cx),
             Page::History => self.render_history(window, cx),
+            Page::Verify => self.render_verify(window, cx),
             Page::Settings => self.render_settings(window, cx),
             Page::Help => self.render_help(window, cx),
         };

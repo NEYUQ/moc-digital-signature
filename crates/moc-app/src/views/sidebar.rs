@@ -1,4 +1,4 @@
-//! Thanh bên: thương hiệu, việc chính (ký, lịch sử, chứng thư), tiện ích ở đáy
+//! Thanh bên: thương hiệu, việc chính (ký, kiểm tra, lịch sử, chứng thư), tiện ích ở đáy
 //! (hướng dẫn, cài đặt), trạng thái chứng thư. Cửa sổ hẹp: chỉ còn cột biểu tượng.
 
 use super::{Layout, TOPBAR_H};
@@ -227,6 +227,7 @@ impl MocApp {
                     .px(px(if compact { 12. } else { 10. }))
                     .pt(px(8.))
                     .child(nav(self, "nav-sign", "Ký tài liệu", "pen", Page::Sign, Some(self.docs.len()), cx))
+                    .child(nav(self, "nav-verify", "Kiểm tra chữ ký", "shield", Page::Verify, None, cx))
                     .child(nav(self, "nav-history", "Lịch sử ký", "clock", Page::History, None, cx))
                     .child(nav(self, "nav-certs", "Chứng thư số", "cert", Page::Certs, Some(valid_certs), cx)),
             )

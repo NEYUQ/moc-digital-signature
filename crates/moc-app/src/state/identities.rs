@@ -5,30 +5,15 @@ use gpui::{Context, PathPromptOptions, Window};
 use moc_core::Identity;
 use moc_core::config::PfxEntry;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
-const RESCAN_INTERVAL: Duration = Duration::from_secs(10);
+/// Lời nhắc khi ký lỗi mà không phải do PIN: thường là token lỏng, đã rút hoặc driver kẹt.
+pub(crate) const CHECK_TOKEN_HINT: &str =
+    "Kiểm tra USB Token đã cắm chắc (đèn sáng), rồi bấm Làm mới ở trang Chứng thư số và ký lại.";
 
 impl MocApp {
-    pub(crate) fn start_identity_checks(&mut self, cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(RESCAN_INTERVAL).await;
-                if this
-                    .update(cx, |this, cx| {
-                        if !this.scanning && !this.signing && !matches!(this.modal, Some(Modal::Secret { .. })) {
-                            this.rescan(cx);
-                        }
-                    })
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        })
-        .detach();
-    }
-
+    /// Dò chứng thư. Chỉ chạy khi mở ứng dụng, khi người dùng bấm Làm mới, hoặc khi đổi
+    /// PFX/thư viện PKCS#11 — không dò định kỳ (mỗi lần dò làm driver token chớp đèn,
+    /// có hãng còn hiện hộp thoại, và thanh bên cứ nhảy "Đang dò thiết bị…").
     pub fn rescan(&mut self, cx: &mut Context<Self>) {
         if self.scanning || self.signing {
             self.rescan_pending = true;

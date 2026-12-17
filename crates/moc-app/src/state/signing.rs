@@ -31,6 +31,8 @@ impl MocApp {
             return;
         }
         let Some(identity) = self.current_identity().cloned() else {
+            // Chưa có chứng thư: dò lại (có thể vừa cắm token) và mở hộp chọn.
+            self.rescan(cx);
             self.modal = Some(Modal::PickCert);
             cx.notify();
             return;
@@ -87,6 +89,7 @@ impl MocApp {
             }
             SecretPurpose::AddPfx(path) => self.finish_add_pfx(path, secret, window, cx),
             SecretPurpose::PdfPassword(path) => self.set_doc_password(path, secret, cx),
+            SecretPurpose::VerifyPassword(path) => self.set_verify_password(path, secret, cx),
         }
         cx.notify();
     }
@@ -237,15 +240,15 @@ impl MocApp {
 
             this.update(cx, |this, cx| {
                 this.signing = false;
-                let retry_scan = failed > 0 || auth_error.is_some() || this.rescan_pending;
+                // Không tự dò lại sau lỗi: chỉ nhắc người dùng kiểm tra token rồi bấm Làm mới.
+                let retry_scan = this.rescan_pending;
                 if !done.is_empty() {
                     config::append_history(&done);
                     this.history = config::load_history();
                 }
                 if let Some(e) = auth_error {
-                    let needs_secret = identity.source.secret_prompt().is_some();
-                    this.toast(ToastKind::Error, "Chưa ký được", Some(e.into()), None, cx);
-                    let _ = needs_secret;
+                    let body = if is_pin_problem(&e) { e } else { format!("{e}\n{}", identities::CHECK_TOKEN_HINT) };
+                    this.toast(ToastKind::Error, "Chưa ký được", Some(body.into()), None, cx);
                 } else if failed == 0 {
                     let reveal = done.last().map(|e| e.output.clone());
                     let title = if done.len() == 1 {
@@ -266,7 +269,13 @@ impl MocApp {
                     this.toast(
                         ToastKind::Error,
                         format!("{} tệp ký lỗi, {} tệp thành công", failed, done.len()),
-                        Some("Xem chi tiết lỗi trong danh sách tài liệu.".into()),
+                        Some(
+                            format!(
+                                "Xem chi tiết lỗi trong danh sách tài liệu. Nếu lỗi do token: {}",
+                                identities::CHECK_TOKEN_HINT
+                            )
+                            .into(),
+                        ),
                         None,
                         cx,
                     );
@@ -280,4 +289,10 @@ impl MocApp {
         })
         .detach();
     }
+}
+
+/// Lỗi do PIN (sai, bị khoá, người dùng huỷ) — khi đó không cần nhắc kiểm tra USB.
+fn is_pin_problem(e: &str) -> bool {
+    let e = e.to_lowercase();
+    ["pin không đúng", "bị khoá", "bị khóa", "đã huỷ", "đã hủy", "huỷ bỏ", "cancel"].iter().any(|k| e.contains(k))
 }

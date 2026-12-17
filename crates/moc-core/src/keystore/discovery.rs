@@ -32,13 +32,17 @@ pub fn discover(settings: &Settings) -> Discovery {
             }
         }
     }
-    for lib in libs {
-        match pkcs11::list_identities(&lib) {
-            Ok(v) => {
-                identities.extend(v);
-            }
+    // Mỗi thư viện một tiến trình con, dò song song: một driver treo chỉ
+    // làm chậm phần của nó tới hết hạn giờ, không chặn các token khác.
+    let results: Vec<_> = std::thread::scope(|s| {
+        let jobs: Vec<_> = libs.iter().map(|lib| s.spawn(move || pkcs11::list_identities(lib))).collect();
+        jobs.into_iter().map(|j| j.join().unwrap_or_else(|_| Err(anyhow::anyhow!("lỗi khi dò token")))).collect()
+    });
+    for (lib, res) in libs.iter().zip(results) {
+        match res {
+            Ok(v) => identities.extend(v),
             Err(e) => {
-                if settings.pkcs11_libraries.contains(&lib) {
+                if settings.pkcs11_libraries.contains(lib) {
                     warnings.push(format!("{}: {e:#}", lib.display()));
                 }
             }

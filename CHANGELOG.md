@@ -5,6 +5,7 @@
 ## [Chưa phát hành]
 
 ### Thêm
+- Kiểm tra chữ ký (trang *Kiểm tra chữ ký*, `moc-cli verify`): PDF đã ký và `.p7s`/`.p7m`; toàn vẹn, phần sửa sau khi ký, chuỗi tới gốc tin cậy (nhúng sẵn Vietnam National Root CA và RootCA chuyên dùng Chính phủ G2), thời hạn, thu hồi (OCSP/CRL nhúng rồi trực tuyến), dấu thời gian; kết luận Hợp lệ / Chưa xác định / Không hợp lệ. Mở từ Lịch sử hoặc bằng *Open with*.
 - PAdES B-LT: thu OCSP (dự phòng CRL) cho chuỗi người ký và chuỗi TSA, nhúng vào `/DSS`; dừng ký nếu chứng thư đã bị thu hồi. Lịch sử ghi trạng thái B-LT.
 - Ký PDF có mật khẩu (RC4, AES-128, AES-256; mật khẩu người dùng hoặc chủ sở hữu), giữ nguyên lớp bảo vệ; xem trước trang có mật khẩu.
 - Tự chọn TSA theo nhà cung cấp chứng thư (mặc định tắt; VGCA → TSA VGCA), quy tắc do người dùng đặt, TSA tự thêm, nút thử kết nối TSA.
@@ -13,6 +14,10 @@
 - Bản cập nhật bắt buộc qua Store: tạm ngừng ký (vẫn xem được), nhớ trạng thái khi mất mạng; bản không bắt buộc chỉ nhắc.
 - `moc-cli`: `--ltv`/`--no-ltv`, `--tsa-auto`, `--pdf-password-env`, `inspect --password-env`, lệnh `revocation`.
 - `scripts/verify.py`: kiểm `/DSS` bằng OpenSSL, tuỳ chọn `--password`.
+
+### Thay đổi
+- Thư viện PKCS#11 chạy trong tiến trình con riêng, có thời hạn cho mỗi thao tác: driver token treo hay sập không còn làm treo Mộc. Nhận diện thư viện PKCS#11 bằng bảng export PE, không nạp DLL. Các thư viện được dò song song.
+- Chỉ dò chứng thư khi mở ứng dụng, khi bấm Làm mới (hoặc bấm ô chứng thư lúc chưa có chứng thư); bỏ dò lại mỗi 10 giây. Ký lỗi không do PIN thì nhắc kiểm tra USB Token rồi bấm Làm mới.
 
 ## [0.2.0] — 2026-12-16
 

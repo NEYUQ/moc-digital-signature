@@ -21,6 +21,7 @@ impl MocApp {
         let rows = self.history.iter().enumerate().map(|(i, h)| {
             let out = h.output.clone();
             let out2 = h.output.clone();
+            let out3 = h.output.clone();
             let exists = h.output.exists();
             let name = h.output.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             let dir = h.output.parent().map(|p| p.display().to_string()).unwrap_or_default();
@@ -100,7 +101,7 @@ impl MocApp {
                 )
                 .child(
                     div()
-                        .w(px(64.))
+                        .w(px(96.))
                         .flex_none()
                         .flex()
                         .justify_end()
@@ -109,6 +110,16 @@ impl MocApp {
                         .group_hover("h-row", |s| s.visible())
                         .when(exists, |d| {
                             d.child(
+                                icon_button(("verify", i), "shield")
+                                    .build()
+                                    .tooltip(ui::tooltip("Kiểm tra chữ ký"))
+                                    .on_click(
+                                        cx.listener(move |this, _, _, cx| {
+                                            this.add_verify_files(vec![out3.clone()], cx)
+                                        }),
+                                    ),
+                            )
+                            .child(
                                 icon_button(("open", i), "external")
                                     .build()
                                     .on_click(move |_, _, cx| open_path(&out, cx)),
@@ -162,7 +173,7 @@ impl MocApp {
                             .child(header("Thời gian", Some(128.)))
                             .child(header("Tệp đã ký", None))
                             .child(header("Người ký", Some(220.)))
-                            .child(header("", Some(64.))),
+                            .child(header("", Some(96.))),
                     )
                     .children(rows)
                     .into_any_element()

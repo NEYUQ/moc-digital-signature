@@ -106,6 +106,8 @@ impl MocApp {
                     .cursor_pointer()
                     .hover(|s| s.bg(t::hover()))
                     .on_click(cx.listener(|this, _, _, cx| {
+                        // Chưa thấy chứng thư: bấm vào là dò lại (vừa cắm token xong).
+                        this.rescan(cx);
                         this.modal = Some(Modal::PickCert);
                         cx.notify();
                     }))

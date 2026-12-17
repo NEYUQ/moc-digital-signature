@@ -6,6 +6,7 @@
 |---|---|
 | **PDF** | Ký nhúng **PAdES B-B / B-T / B-LT** (`ETSI.CAdES.detached`), hoặc `adbe.pkcs7.detached` cho phần mềm kiểm tra đời cũ. Ghi kiểu *incremental update*: nội dung gốc giữ nguyên từng byte, các chữ ký có sẵn vẫn hợp lệ, nhiều người ký nối tiếp được. |
 | **Tệp khác** | Chữ ký rời **CAdES** `.p7s` đặt cạnh tệp gốc (Word, Excel, XML, ảnh…). |
+| **Kiểm tra chữ ký** | Trang *Kiểm tra chữ ký* (và `moc-cli verify`) đọc PDF đã ký và chữ ký rời `.p7s`/`.p7m` — kể cả do phần mềm khác tạo: toàn vẹn, phần bị sửa sau khi ký, chuỗi chứng thư tới gốc tin cậy (có sẵn **Vietnam National Root CA** và **gốc chuyên dùng Chính phủ G2**), thời hạn, thu hồi (OCSP/CRL nhúng trong tệp rồi trực tuyến), dấu thời gian. Kết luận *Hợp lệ / Chưa xác định / Không hợp lệ* theo cách của ETSI. |
 | **Dấu thời gian** | RFC 3161 từ máy chủ TSA — mặc định của Ban Cơ yếu Chính phủ (`tsa.ca.gov.vn`), có sẵn DigiCert, Sectigo, GlobalSign, hoặc **thêm TSA riêng** (có nút thử kết nối). Tuỳ chọn **tự chọn TSA theo nhà cung cấp chứng thư** (mặc định tắt): VGCA → TSA VGCA, quy tắc cho nhà cung cấp khác do người dùng đặt. |
 | **Kiểm tra dài hạn (B-LT)** | Hỏi OCSP (không được thì tải CRL) cho chuỗi người ký và chuỗi máy chủ dấu thời gian, nhúng vào `/DSS` của PDF — kiểm tra được cả khi không có mạng hay CA ngừng dịch vụ. Chứng thư đã bị thu hồi thì dừng, không ký. |
 | **PDF có mật khẩu** | Mở bằng mật khẩu người dùng hoặc chủ sở hữu (RC4, AES-128, AES-256); tệp đã ký giữ nguyên mật khẩu và quyền của tệp gốc. Mật khẩu chỉ giữ trong bộ nhớ. |
@@ -45,7 +46,11 @@ moc-cli inspect mat.pdf --password-env MK_PDF  # số trang, số chữ ký, có
 moc-cli tsa                                    # thử các máy chủ dấu thời gian (gồm TSA tự thêm)
 moc-cli chain chung-thu.cer                    # dựng chuỗi chứng thư qua AIA
 moc-cli revocation chung-thu.cer               # kiểm trạng thái thu hồi (OCSP/CRL)
+moc-cli verify hop-dong_signed.pdf bao-cao.docx.p7s   # kiểm tra chữ ký
+moc-cli verify hop-dong_signed.pdf --offline --ca goc-noi-bo.cer
 ```
+
+`moc-cli verify` trả mã thoát 0 khi mọi chữ ký hợp lệ, 2 khi có chữ ký không hợp lệ, 3 khi chưa xác định được (hoặc tệp không có chữ ký), 1 khi lỗi đọc tệp. Với `.p7s`, tệp gốc là tệp cùng tên bỏ đuôi `.p7s`; thả tệp gốc thì Mộc tìm `.p7s` nằm cạnh.
 
 PIN/mật khẩu được hỏi ẩn trên terminal, hoặc đọc từ biến môi trường bằng `--secret-env TEN_BIEN` (mật khẩu PDF: `--pdf-password-env`). `--ltv`/`--no-ltv` ghi đè cài đặt của ứng dụng. Với token đăng ký vào kho Windows, hộp thoại PIN do driver của hãng hiển thị.
 
@@ -73,9 +78,11 @@ Tệp cần mật khẩu hiện biểu tượng khoá trong danh sách — bấm
 | **PKCS#11** | Token chỉ có thư viện `.dll`, hoặc CSP cũ không hỗ trợ SHA-256 | Nhập trong Mộc, không lưu |
 | **Tệp PFX/P12** | Chứng thư mềm | Hỏi mỗi lần ký, không lưu |
 
-Mộc tự dò thư viện PKCS#11 trong `C:\Windows\System32` và thư mục cài đặt của các hãng trong `Program Files` (VGCA, VNPT, Viettel…); chỉ nhận tệp có export `C_GetFunctionList`. Nếu không thấy, thêm thủ công trong **Cài đặt → USB Token**. Danh sách tên `.dll` trong [`keystore/pkcs11.rs`](crates/moc-core/src/keystore/pkcs11.rs) là *gợi ý để dò* — tên thật tuỳ phiên bản driver.
+Mộc tự dò thư viện PKCS#11 trong `C:\Windows\System32` và thư mục cài đặt của các hãng trong `Program Files` (VGCA, VNPT, Viettel…); chỉ nhận tệp có export `C_GetFunctionList` (đọc bảng export của tệp PE, không nạp DLL). Nếu không thấy, thêm thủ công trong **Cài đặt → USB Token**. Danh sách tên `.dll` trong [`keystore/pkcs11.rs`](crates/moc-core/src/keystore/pkcs11.rs) là *gợi ý để dò* — tên thật tuỳ phiên bản driver.
 
-Danh sách chứng thư được dò lại khoảng 10 giây một lần và có nút **Làm mới**. Với kho Windows, Mộc kiểm tra khóa không hỏi PIN và ẩn chứng thư khi driver báo không tìm thấy khóa; một số driver không cho biết chính xác trạng thái cho tới lúc ký.
+Thư viện PKCS#11 luôn chạy trong **tiến trình con riêng** (`moc.exe --pkcs11-host <dll>`, trao đổi qua stdin/stdout): driver treo hay sập thì Mộc dừng tiến trình đó sau thời hạn (30 giây khi liệt kê, 60 giây khi đăng nhập/ký) và báo lỗi, cửa sổ chính không bị ảnh hưởng. PIN chỉ đi qua đường ống tới tiến trình con, không nằm trên dòng lệnh.
+
+Mộc dò chứng thư **một lần** khi mở (không dò định kỳ — tránh làm driver token chớp đèn hay hiện hộp thoại); cắm token sau đó thì bấm **Làm mới**. Ký lỗi không do PIN thì Mộc nhắc kiểm tra USB rồi bấm Làm mới. Với kho Windows, Mộc kiểm tra khóa không hỏi PIN và ẩn chứng thư khi driver báo không tìm thấy khóa; một số driver không cho biết chính xác trạng thái cho tới lúc ký.
 
 > Token mới cắm lần đầu thường hiện thành một ổ CD ảo chứa bộ cài driver của nhà cung cấp. Cần cài driver đó trước thì Windows mới thấy chứng thư.
 
@@ -88,9 +95,10 @@ moc/
 │   │   └── src/
 │   │       ├── asn1/      mã hoá / giải mã DER
 │   │       ├── x509/      đọc chứng thư, nhận diện CA Việt Nam, dựng chuỗi qua AIA, OCSP/CRL
-│   │       ├── keystore/  nguồn khoá: kho Windows (CNG/CAPI), PKCS#11, PFX
+│   │       ├── keystore/  nguồn khoá: kho Windows (CNG/CAPI), PKCS#11 (tiến trình riêng), PFX
 │   │       ├── cms/       CMS SignedData (CAdES), dấu thời gian RFC 3161
 │   │       ├── pdf/       PAdES: incremental update, con dấu, font, /DSS (B-LT), mã hoá, xem trước
+│   │       ├── verify/    kiểm tra chữ ký: CMS, chuỗi tin cậy, OCSP/CRL, kết luận
 │   │       ├── config/    cài đặt và lịch sử (%APPDATA%\Moc)
 │   │       ├── detached.rs  chữ ký rời .p7s
 │   │       └── job.rs     ký một tệp: chọn định dạng, ghi tệp đầu ra
@@ -100,7 +108,7 @@ moc/
 │       └── src/
 │           ├── store.rs   cập nhật qua Microsoft Store
 │           ├── state/     trạng thái và thao tác: tài liệu, chứng thư, con dấu, luồng ký
-│           ├── views/     khung cửa sổ, bố cục co giãn (Layout) và các trang (sign/, certs, history, settings, help)
+│           ├── views/     khung cửa sổ, bố cục co giãn (Layout) và các trang (sign/, verify, certs, history, settings, help)
 │           ├── ui/        thành phần dùng lại: nút, chip, công tắc, ô nhập (IME), tooltip
 │           └── theme.rs   bảng màu giấy – mực – đỏ son
 ├── packaging/         AppxManifest.xml + logo cho gói MSIX
