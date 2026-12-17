@@ -60,8 +60,8 @@ verify::verify_path ─┬─ PDF ─► pdf::signatures::find ─► (mỗi ch�
 - `pdf::signatures::find` đọc trường `/Sig` (kể cả `/DocTimeStamp`), kiểm `/ByteRange` (bắt đầu ở 0, lỗ đúng bằng `/Contents`, không chồng nhau), lấy `/Contents` thô từ tệp, phân loại các bản cập nhật sau chữ ký (`LaterUpdate::{Signature, Validation, Other}` theo `%%EOF`) và đọc `/DSS`. PDF có mật khẩu đọc qua `inspect::load`.
 - `verify::cms`: khớp người ký theo issuer+serial hoặc SKI, `messageDigest`, `signingCertificate(V2)`, chữ ký trên `signedAttrs` (thẻ SET) bằng CNG (RSA PKCS#1, RSA-PSS, ECDSA). Dấu thời gian: kiểm token như một CMS rồi so `messageImprint` với giá trị chữ ký.
 - `verify::trust`: `CertGetCertificateChain` với kho phụ (chứng thư trong chữ ký + `/DSS`); chấp nhận gốc lạ chỉ khi là gốc Việt Nam có sẵn (`x509/roots/`: Vietnam National Root CA, RootCA chuyên dùng Chính phủ G2) hoặc gốc người dùng thêm (`--ca`). Bỏ qua cờ thời gian/thu hồi của Windows — tự kiểm theo thời điểm ký.
-- `verify::revocation`: OCSP/CRL nhúng (CMS `adbe-revocationInfoArchival`, `/DSS`) trước, có kiểm chữ ký của phản hồi; thiếu thì hỏi OCSP rồi CRL trực tuyến (tắt được).
-- Kết luận theo ETSI EN 319 102-1: có mục `Fail` → *Không hợp lệ*; chuỗi hoặc thu hồi chưa xác định → *Chưa xác định*; bị thu hồi sau thời điểm dấu thời gian tin cậy → vẫn hợp lệ, kèm cảnh báo.
+- Kiểm tra chữ ký **không** kiểm thu hồi (OCSP/CRL): đã gỡ theo yêu cầu. Mức PAdES B-LT chỉ suy từ việc tài liệu có `/DSS` hoặc `adbe-revocationInfoArchival`.
+- Kết luận theo ETSI EN 319 102-1: có mục `Fail` → *Không hợp lệ*; chuỗi chưa xác minh được hoặc tài liệu sửa sau khi ký → *Chưa xác định*.
 
 ## Ứng dụng
 

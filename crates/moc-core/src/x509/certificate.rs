@@ -232,8 +232,8 @@ impl RawCert {
 }
 
 const OID_EKU: &str = "2.5.29.37";
-/// id-kp-OCSPSigning: chứng thư được phép ký phản hồi OCSP thay CA (RFC 6960 §4.2.2.2).
-pub const OID_EKU_OCSP_SIGNING: &str = "1.3.6.1.5.5.7.3.9";
+/// id-kp-timeStamping: chứng thư được phép ký dấu thời gian (RFC 3161 §2.3).
+pub const OID_EKU_TIME_STAMPING: &str = "1.3.6.1.5.5.7.3.8";
 const OID_AIA: &str = "1.3.6.1.5.5.7.1.1";
 const OID_CA_ISSUERS: &str = "1.3.6.1.5.5.7.48.2";
 const OID_OCSP: &str = "1.3.6.1.5.5.7.48.1";

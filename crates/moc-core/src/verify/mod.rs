@@ -9,8 +9,7 @@
 //! 3. **Chứng thư tin cậy** — chuỗi tới CA gốc trong kho Windows hoặc gốc
 //!    của hạ tầng ký số Việt Nam (xem [`trust`]).
 //! 4. **Thời hạn** — chứng thư còn hiệu lực tại thời điểm ký.
-//! 5. **Thu hồi** — OCSP/CRL nhúng trong tài liệu, thiếu thì hỏi trực tuyến.
-//! 6. **Dấu thời gian** — đúng chữ ký TSA, khớp chữ ký, TSA tin cậy; khi đó
+//! 5. **Dấu thời gian** — đúng chữ ký TSA, khớp chữ ký, TSA tin cậy; khi đó
 //!    thời điểm ký được chứng thực, thay cho giờ trên máy người ký.
 //!
 //! Kết luận theo ba mức như ETSI EN 319 102-1: hợp lệ, không hợp lệ, chưa
@@ -18,19 +17,17 @@
 
 pub mod cms;
 pub mod crypto;
-pub mod revocation;
 pub mod trust;
 
 use crate::pdf::signatures::{self, LaterUpdate, PdfSignature};
-use crate::x509::CertInfo;
+use crate::x509::{CertInfo, OID_EKU_TIME_STAMPING, RawCert};
 use anyhow::{Result, bail};
 use chrono::{DateTime, Local, Utc};
-use revocation::RevStatus;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Default)]
 pub struct VerifyOptions {
-    /// Cho phép dùng mạng: tải CA thiếu (AIA), hỏi OCSP / tải CRL.
+    /// Cho phép dùng mạng: tải CA thiếu qua AIA.
     pub online: bool,
     /// Gốc CA tin cậy thêm (DER) — CA nội bộ của tổ chức.
     pub extra_roots: Vec<Vec<u8>>,
@@ -245,11 +242,10 @@ fn verify_pdf_signature(
     }
     let ocsps: Vec<Vec<u8>> = dss.ocsps.iter().chain(&cms.ocsps).cloned().collect();
     let crls: Vec<Vec<u8>> = dss.crls.iter().chain(&cms.crls).cloned().collect();
-    common_checks(&mut r, &cms, integrity, &dss.certs, &ocsps, &crls, opts);
+    common_checks(&mut r, &cms, integrity, &dss.certs, opts);
     coverage(&mut r, sig);
     if r.format == "PAdES" {
-        let level = if r.checks.iter().any(|c| c.label == "Thu hồi" && c.detail.contains("nhúng trong tài liệu"))
-        {
+        let level = if !ocsps.is_empty() || !crls.is_empty() {
             "B-LT"
         } else if r.timestamp.is_some() {
             "B-T"
@@ -282,6 +278,9 @@ fn verify_doc_timestamp(
             let pool: Vec<Vec<u8>> = tcms.certs.iter().chain(&dss.certs).cloned().collect();
             if let Some(cert) = &tcms.signer {
                 chain_and_validity(r, cert, &pool, info.time, true, opts);
+                if lacks_tsa_usage(cert) {
+                    r.checks.push(warn("Chứng thư", TSA_USAGE_MSG));
+                }
             }
             r.timestamp = Some(TimestampInfo {
                 time: info.time,
@@ -357,8 +356,15 @@ pub fn verify_cms(p7s: &[u8], content: Option<&[u8]>, opts: &VerifyOptions) -> R
         verdict: Verdict::Valid,
         summary: String::new(),
     };
-    let integrity = cms.integrity.clone();
-    common_checks(&mut r, &cms, integrity, &[], &cms.ocsps, &cms.crls, opts);
+    let mut integrity = cms.integrity.clone();
+    // Chữ ký gói kèm nội dung: `cms::verify` kiểm bản nhúng, nên phải đối chiếu thêm với tệp gốc.
+    if integrity.is_ok()
+        && let (Some(e), Some(c)) = (&cms.econtent, content)
+        && e != c
+    {
+        integrity = Err("tệp gốc khác với nội dung đã ký (nội dung đã bị thay đổi sau khi ký)".into());
+    }
+    common_checks(&mut r, &cms, integrity, &[], opts);
     r.format = if r.timestamp.is_some() { "CAdES-T".into() } else { "CAdES-BES".into() };
     finish(&mut r, None);
     let mut notes = Vec::new();
@@ -382,14 +388,11 @@ fn cms_der(b: &[u8]) -> Vec<u8> {
 
 // ------------------------------------------------------------------ chung
 
-#[allow(clippy::too_many_arguments)]
 fn common_checks(
     r: &mut SignatureReport,
     cms: &cms::CmsCheck,
     integrity: std::result::Result<(), String>,
     extra_certs: &[Vec<u8>],
-    ocsps: &[Vec<u8>],
-    crls: &[Vec<u8>],
     opts: &VerifyOptions,
 ) {
     r.signer = cms.signer.as_deref().and_then(|c| CertInfo::parse(c).ok());
@@ -423,50 +426,10 @@ fn common_checks(
 
     let Some(cert) = cms.signer.clone() else { return };
     let at = r.signing_time().unwrap_or_else(Utc::now);
-    let issuer = chain_and_validity(r, &cert, &pool, at, false, opts);
-
-    // Thu hồi.
-    let status = revocation::check(&cert, issuer.as_deref(), ocsps, crls, &pool, opts.online);
-    let ts_time = r.timestamp.as_ref().filter(|t| t.trusted).map(|t| t.time);
-    let check = match status {
-        RevStatus::Good { source, at: when } => pass(
-            "Thu hồi",
-            match when {
-                Some(w) => format!("Chưa bị thu hồi ({source}, {})", local(w)),
-                None => format!("Chưa bị thu hồi ({source})"),
-            },
-        ),
-        RevStatus::Revoked { source, at: when } => match (when, ts_time) {
-            (Some(w), Some(ts)) if w > ts => warn(
-                "Thu hồi",
-                format!(
-                    "Chứng thư bị thu hồi lúc {} — sau thời điểm ký đã được chứng thực, chữ ký vẫn có giá trị ({source})",
-                    local(w)
-                ),
-            ),
-            (Some(w), _) if w <= at => {
-                fail("Thu hồi", format!("Chứng thư đã bị thu hồi lúc {}, trước thời điểm ký ({source})", local(w)))
-            }
-            (Some(w), None) => Check {
-                state: CheckState::Warn,
-                label: "Thu hồi",
-                detail: format!(
-                    "Chứng thư bị thu hồi lúc {} — chữ ký không có dấu thời gian để chứng minh đã ký trước đó ({source})",
-                    local(w)
-                ),
-            },
-            _ => fail("Thu hồi", format!("Chứng thư đã bị thu hồi ({source})")),
-        },
-        RevStatus::Unknown(why) => Check {
-            state: CheckState::Warn,
-            label: "Thu hồi",
-            detail: format!("Chưa kiểm được trạng thái thu hồi: {why}"),
-        },
-    };
-    r.checks.push(check);
+    chain_and_validity(r, &cert, &pool, at, false, opts);
 }
 
-/// Dựng chuỗi và kiểm thời hạn chứng thư tại `at`. Trả về CA cấp trên.
+/// Dựng chuỗi và kiểm thời hạn chứng thư tại `at`.
 fn chain_and_validity(
     r: &mut SignatureReport,
     cert: &[u8],
@@ -474,12 +437,10 @@ fn chain_and_validity(
     at: DateTime<Utc>,
     tsa: bool,
     opts: &VerifyOptions,
-) -> Option<Vec<u8>> {
-    let mut issuer = None;
+) {
     match trust::build_chain(cert, pool, &opts.extra_roots, at, opts.online) {
         Ok(ch) => {
             r.chain = ch.chain.iter().filter_map(|c| CertInfo::parse(c).ok()).collect();
-            issuer = ch.issuer().map(<[u8]>::to_vec);
             match ch.trusted {
                 Ok(root) => r.checks.push(pass(
                     "Chứng thư",
@@ -509,7 +470,14 @@ fn chain_and_validity(
             ));
         }
     }
-    issuer
+}
+
+const TSA_USAGE_MSG: &str = "chứng thư không có mục đích ký dấu thời gian (EKU timeStamping)";
+
+/// Chứng thư thường của CA tin cậy không được đóng vai máy chủ dấu thời gian —
+/// nếu không, ai cũng tự tạo được dấu thời gian lùi ngày.
+fn lacks_tsa_usage(cert: &[u8]) -> bool {
+    RawCert::parse(cert).is_ok_and(|r| !r.eku.iter().any(|o| o == OID_EKU_TIME_STAMPING))
 }
 
 fn check_timestamp(
@@ -536,6 +504,9 @@ fn check_timestamp(
                 }
             }
             let mut problem = ok.err();
+            if problem.is_none() && tcms.signer.as_deref().is_some_and(lacks_tsa_usage) {
+                problem = Some(TSA_USAGE_MSG.into());
+            }
             if problem.is_none()
                 && let Some(cert) = &tcms.signer
             {
@@ -556,13 +527,13 @@ fn check_timestamp(
 
 /// Chốt kết luận và câu tóm tắt. `forced`: kết luận đã biết (lỗi cấu trúc).
 fn finish(r: &mut SignatureReport, forced: Option<Verdict>) {
-    const ORDER: [&str; 6] = ["Toàn vẹn", "Phạm vi", "Chứng thư", "Thời hạn", "Thu hồi", "Dấu thời gian"];
+    const ORDER: [&str; 5] = ["Toàn vẹn", "Phạm vi", "Chứng thư", "Thời hạn", "Dấu thời gian"];
     r.checks.sort_by_key(|c| ORDER.iter().position(|l| *l == c.label).unwrap_or(ORDER.len()));
     let fail_reason = r.checks.iter().find(|c| c.state == CheckState::Fail).map(|c| c.detail.clone());
     let warn_reason = r
         .checks
         .iter()
-        .find(|c| c.state == CheckState::Warn && matches!(c.label, "Chứng thư" | "Thu hồi"))
+        .find(|c| c.state == CheckState::Warn && matches!(c.label, "Chứng thư" | "Phạm vi"))
         .map(|c| c.detail.clone());
     r.verdict = forced.unwrap_or(if fail_reason.is_some() {
         Verdict::Invalid
@@ -632,12 +603,12 @@ mod tests {
 
     #[test]
     fn verdict_levels() {
-        let ok = report(vec![pass("Toàn vẹn", "x"), info("Dấu thời gian", "không có"), pass("Thu hồi", "x")]);
+        let ok = report(vec![pass("Toàn vẹn", "x"), info("Dấu thời gian", "không có"), pass("Chứng thư", "x")]);
         assert_eq!(ok.verdict, Verdict::Valid);
-        let unknown = report(vec![pass("Toàn vẹn", "x"), warn("Thu hồi", "mất mạng")]);
+        let unknown = report(vec![pass("Toàn vẹn", "x"), warn("Chứng thư", "mất mạng")]);
         assert_eq!((unknown.verdict, unknown.summary.as_str()), (Verdict::Indeterminate, "mất mạng"));
-        // Sửa sau khi ký chỉ là cảnh báo, không đổi kết luận.
-        assert_eq!(report(vec![warn("Phạm vi", "sửa")]).verdict, Verdict::Valid);
+        // Sửa sau khi ký: không thể khẳng định nội dung đang xem là bản đã ký.
+        assert_eq!(report(vec![warn("Phạm vi", "sửa")]).verdict, Verdict::Indeterminate);
         let bad = report(vec![fail("Toàn vẹn", "băm sai"), warn("Chứng thư", "x")]);
         assert_eq!((bad.verdict, bad.summary.as_str()), (Verdict::Invalid, "băm sai"));
         let r = Report { signatures: vec![ok, unknown, bad], notes: vec![] };

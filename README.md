@@ -6,7 +6,7 @@
 |---|---|
 | **PDF** | Ký nhúng **PAdES B-B / B-T / B-LT** (`ETSI.CAdES.detached`), hoặc `adbe.pkcs7.detached` cho phần mềm kiểm tra đời cũ. Ghi kiểu *incremental update*: nội dung gốc giữ nguyên từng byte, các chữ ký có sẵn vẫn hợp lệ, nhiều người ký nối tiếp được. |
 | **Tệp khác** | Chữ ký rời **CAdES** `.p7s` đặt cạnh tệp gốc (Word, Excel, XML, ảnh…). |
-| **Kiểm tra chữ ký** | Trang *Kiểm tra chữ ký* (và `moc-cli verify`) đọc PDF đã ký và chữ ký rời `.p7s`/`.p7m` — kể cả do phần mềm khác tạo: toàn vẹn, phần bị sửa sau khi ký, chuỗi chứng thư tới gốc tin cậy (có sẵn **Vietnam National Root CA** và **gốc chuyên dùng Chính phủ G2**), thời hạn, thu hồi (OCSP/CRL nhúng trong tệp rồi trực tuyến), dấu thời gian. Kết luận *Hợp lệ / Chưa xác định / Không hợp lệ* theo cách của ETSI. |
+| **Kiểm tra chữ ký** | Trang *Kiểm tra chữ ký* (và `moc-cli verify`) đọc PDF đã ký và chữ ký rời `.p7s`/`.p7m` — kể cả do phần mềm khác tạo: toàn vẹn, phần bị sửa sau khi ký, chuỗi chứng thư tới gốc tin cậy (có sẵn **Vietnam National Root CA** và **gốc chuyên dùng Chính phủ G2**), thời hạn, dấu thời gian (không kiểm thu hồi). Kết luận *Hợp lệ / Chưa xác định / Không hợp lệ* theo cách của ETSI. |
 | **Dấu thời gian** | RFC 3161 từ máy chủ TSA — mặc định của Ban Cơ yếu Chính phủ (`tsa.ca.gov.vn`), có sẵn DigiCert, Sectigo, GlobalSign, hoặc **thêm TSA riêng** (có nút thử kết nối). Tuỳ chọn **tự chọn TSA theo nhà cung cấp chứng thư** (mặc định tắt): VGCA → TSA VGCA, quy tắc cho nhà cung cấp khác do người dùng đặt. |
 | **Kiểm tra dài hạn (B-LT)** | Hỏi OCSP (không được thì tải CRL) cho chuỗi người ký và chuỗi máy chủ dấu thời gian, nhúng vào `/DSS` của PDF — kiểm tra được cả khi không có mạng hay CA ngừng dịch vụ. Chứng thư đã bị thu hồi thì dừng, không ký. |
 | **PDF có mật khẩu** | Mở bằng mật khẩu người dùng hoặc chủ sở hữu (RC4, AES-128, AES-256); tệp đã ký giữ nguyên mật khẩu và quyền của tệp gốc. Mật khẩu chỉ giữ trong bộ nhớ. |
@@ -98,7 +98,7 @@ moc/
 │   │       ├── keystore/  nguồn khoá: kho Windows (CNG/CAPI), PKCS#11 (tiến trình riêng), PFX
 │   │       ├── cms/       CMS SignedData (CAdES), dấu thời gian RFC 3161
 │   │       ├── pdf/       PAdES: incremental update, con dấu, font, /DSS (B-LT), mã hoá, xem trước
-│   │       ├── verify/    kiểm tra chữ ký: CMS, chuỗi tin cậy, OCSP/CRL, kết luận
+│   │       ├── verify/    kiểm tra chữ ký: CMS, chuỗi tin cậy, kết luận
 │   │       ├── config/    cài đặt và lịch sử (%APPDATA%\Moc)
 │   │       ├── detached.rs  chữ ký rời .p7s
 │   │       └── job.rs     ký một tệp: chọn định dạng, ghi tệp đầu ra

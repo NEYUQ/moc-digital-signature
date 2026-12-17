@@ -298,9 +298,9 @@ impl MocApp {
                         "Kiểm tra chữ ký",
                         &[
                             "Vào trang Kiểm tra chữ ký rồi kéo tệp vào (hoặc bấm nút khiên ở Lịch sử). Nhận PDF đã ký và chữ ký rời .p7s/.p7m; thả tệp gốc thì Mộc tự tìm tệp .p7s nằm cạnh, thả .p7s thì tự tìm tệp gốc để đối chiếu.",
-                            "Mỗi chữ ký được kiểm: toàn vẹn (nội dung không đổi kể từ khi ký), phạm vi (phần được sửa sau khi ký, nếu có), chuỗi chứng thư tới CA gốc tin cậy, thời hạn chứng thư lúc ký, trạng thái thu hồi (OCSP/CRL nhúng trong tệp trước, rồi hỏi trực tuyến) và dấu thời gian.",
-                            "Kết luận: Hợp lệ — mọi điều kiện đạt. Chưa xác định — nội dung nguyên vẹn nhưng chưa khẳng định được nguồn gốc hoặc trạng thái thu hồi (CA gốc lạ, mất mạng…). Không hợp lệ — tài liệu bị sửa, chữ ký sai hoặc chứng thư bị thu hồi trước khi ký.",
-                            "Gốc Vietnam National Root CA và gốc chuyên dùng Chính phủ (VGCA) có sẵn trong Mộc, không cần cài vào Windows. Tắt \"Kiểm tra trực tuyến\" để không ra mạng; khi đó chỉ dùng dữ liệu thu hồi nhúng trong tệp.",
+                            "Mỗi chữ ký được kiểm: toàn vẹn (nội dung không đổi kể từ khi ký), phạm vi (phần được sửa sau khi ký, nếu có), chuỗi chứng thư tới CA gốc tin cậy, thời hạn chứng thư lúc ký và dấu thời gian. Mộc không kiểm trạng thái thu hồi (OCSP/CRL) khi kiểm tra chữ ký.",
+                            "Kết luận: Hợp lệ — mọi điều kiện đạt. Chưa xác định — nội dung nguyên vẹn nhưng chưa khẳng định được nguồn gốc (CA gốc lạ, thiếu chứng thư CA…) hoặc tài liệu bị sửa thêm sau khi ký. Không hợp lệ — tài liệu bị sửa, chữ ký sai hoặc chứng thư hết hạn trước khi ký.",
+                            "Gốc Vietnam National Root CA và gốc chuyên dùng Chính phủ (VGCA) có sẵn trong Mộc, không cần cài vào Windows.",
                         ],
                     ))
                     .child(topic(

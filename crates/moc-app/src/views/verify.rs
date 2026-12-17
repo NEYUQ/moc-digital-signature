@@ -30,7 +30,6 @@ fn local(t: chrono::DateTime<chrono::Utc>) -> String {
 
 impl MocApp {
     pub fn render_verify(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let online = self.settings.verify_online;
         let toolbar = div()
             .flex()
             .flex_wrap()
@@ -44,24 +43,6 @@ impl MocApp {
                     .on_click(cx.listener(|this, _, window, cx| this.pick_verify_files(window, cx))),
             )
             .child(div().flex_1())
-            .child(
-                div()
-                    .id("verify-online")
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .text_size(px(12.5))
-                    .text_color(t::ink2())
-                    .child("Kiểm tra trực tuyến (OCSP, CRL)")
-                    .child(
-                        ui::toggle("verify-online-toggle", online)
-                            .on_click(cx.listener(move |this, _, _, cx| this.set_verify_online(!online, cx))),
-                    )
-                    .tooltip(ui::tooltip(
-                        "Hỏi máy chủ của CA xem chứng thư có bị thu hồi không và tải CA còn thiếu. \
-                         Tắt thì chỉ dùng dữ liệu nhúng trong tài liệu.",
-                    )),
-            )
             .when(!self.verify_items.is_empty(), |d| {
                 d.child(
                     button("verify-recheck", "Kiểm lại")
@@ -185,17 +166,17 @@ impl MocApp {
                     .child(level(
                         Verdict::Valid,
                         "Hợp lệ",
-                        "Nội dung nguyên vẹn, chứng thư do CA tin cậy cấp, còn hạn và chưa bị thu hồi lúc ký.",
+                        "Nội dung nguyên vẹn, chứng thư do CA tin cậy cấp và còn hạn lúc ký.",
                     ))
                     .child(level(
                         Verdict::Indeterminate,
                         "Chưa xác định",
-                        "Chữ ký đúng nhưng thiếu căn cứ: không dựng được chuỗi tới CA gốc hoặc chưa kiểm được thu hồi.",
+                        "Chữ ký đúng nhưng thiếu căn cứ: không dựng được chuỗi tới CA gốc hoặc tài liệu đã bị sửa thêm sau khi ký.",
                     ))
                     .child(level(
                         Verdict::Invalid,
                         "Không hợp lệ",
-                        "Tài liệu bị sửa sau khi ký, chữ ký sai, hoặc chứng thư hết hạn / bị thu hồi trước lúc ký.",
+                        "Tài liệu bị sửa sau khi ký, chữ ký sai, hoặc chứng thư hết hạn trước lúc ký.",
                     )),
             )
     }
@@ -309,11 +290,7 @@ impl MocApp {
                     .px(px(18.))
                     .py(px(16.))
                     .text_color(t::ink2())
-                    .child(if self.settings.verify_online {
-                        "Đang kiểm chữ ký, dựng chuỗi chứng thư và hỏi trạng thái thu hồi…"
-                    } else {
-                        "Đang kiểm chữ ký…"
-                    })
+                    .child("Đang kiểm chữ ký và dựng chuỗi chứng thư…")
                     .into_any_element(),
                 VerifyStatus::Failed(e) => div()
                     .px(px(18.))

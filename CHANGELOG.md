@@ -5,7 +5,7 @@
 ## [Chưa phát hành]
 
 ### Thêm
-- Kiểm tra chữ ký (trang *Kiểm tra chữ ký*, `moc-cli verify`): PDF đã ký và `.p7s`/`.p7m`; toàn vẹn, phần sửa sau khi ký, chuỗi tới gốc tin cậy (nhúng sẵn Vietnam National Root CA và RootCA chuyên dùng Chính phủ G2), thời hạn, thu hồi (OCSP/CRL nhúng rồi trực tuyến), dấu thời gian; kết luận Hợp lệ / Chưa xác định / Không hợp lệ. Mở từ Lịch sử hoặc bằng *Open with*.
+- Kiểm tra chữ ký (trang *Kiểm tra chữ ký*, `moc-cli verify`): PDF đã ký và `.p7s`/`.p7m`; toàn vẹn, phần sửa sau khi ký, chuỗi tới gốc tin cậy (nhúng sẵn Vietnam National Root CA và RootCA chuyên dùng Chính phủ G2), thời hạn, dấu thời gian (không kiểm thu hồi); kết luận Hợp lệ / Chưa xác định / Không hợp lệ. Mở từ Lịch sử hoặc bằng *Open with*.
 - PAdES B-LT: thu OCSP (dự phòng CRL) cho chuỗi người ký và chuỗi TSA, nhúng vào `/DSS`; dừng ký nếu chứng thư đã bị thu hồi. Lịch sử ghi trạng thái B-LT.
 - Ký PDF có mật khẩu (RC4, AES-128, AES-256; mật khẩu người dùng hoặc chủ sở hữu), giữ nguyên lớp bảo vệ; xem trước trang có mật khẩu.
 - Tự chọn TSA theo nhà cung cấp chứng thư (mặc định tắt; VGCA → TSA VGCA), quy tắc do người dùng đặt, TSA tự thêm, nút thử kết nối TSA.

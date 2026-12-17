@@ -210,12 +210,6 @@ pub fn verify_signed(tbs: &[u8], alg: &[u8], signature: &[u8], signer_der: &[u8]
     verify_hash(signer_der, scheme, &scheme.hash().digest(&[tbs]), signature)
 }
 
-/// Chứng thư `child` có do `issuer` ký không.
-pub fn issued_by(child: &RawCert, issuer_der: &[u8]) -> bool {
-    !child.sig_alg.is_empty()
-        && verify_signed(&child.tbs, &child.sig_alg, &child.signature, issuer_der).unwrap_or(false)
-}
-
 /// ECDSA-Sig-Value (DER) → r‖s, mỗi số đủ `size` byte (khuôn CNG cần).
 fn ecdsa_der_to_raw(der: &[u8], size: usize) -> Option<Vec<u8>> {
     let t = asn1::parse(der).ok()?;

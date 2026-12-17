@@ -18,6 +18,20 @@ use windows::Win32::Security::Cryptography::*;
 pub const VN_ROOTS: [&[u8]; 2] =
     [include_bytes!("../x509/roots/vietnam-national-root-ca.der"), include_bytes!("../x509/roots/vgca-rootca-g2.der")];
 
+/// Chứng thư CA công cộng, TSA… NEAC công bố trên rootca.gov.vn (DER nối tiếp
+/// nhau; tạo bằng `scripts/fetch_neac.py`). Chỉ giúp dựng chuỗi — không phải gốc tin cậy.
+const NEAC_CA: &[u8] = include_bytes!("../x509/roots/neac-ca.bin");
+
+fn neac_certs<'a>() -> impl Iterator<Item = &'a [u8]> {
+    let mut rest = NEAC_CA;
+    std::iter::from_fn(move || {
+        let n = crate::asn1::parse(rest).ok()?.raw.len();
+        let (der, tail) = rest.split_at(n);
+        rest = tail;
+        Some(der)
+    })
+}
+
 const TRUST_IS_NOT_TIME_VALID: u32 = 0x1;
 const TRUST_IS_NOT_TIME_NESTED: u32 = 0x2;
 const TRUST_IS_REVOKED: u32 = 0x4;
@@ -119,7 +133,7 @@ pub fn build_chain(
     let store = Store(unsafe {
         CertOpenStore(CERT_STORE_PROV_MEMORY, CERT_QUERY_ENCODING_TYPE(0), None, CERT_OPEN_STORE_FLAGS(0), None)
     }?);
-    for der in extra.iter().chain(anchors).map(Vec::as_slice).chain(VN_ROOTS) {
+    for der in extra.iter().chain(anchors).map(Vec::as_slice).chain(VN_ROOTS).chain(neac_certs()) {
         unsafe {
             let _ = CertAddEncodedCertificateToStore(Some(store.0), enc, der, CERT_STORE_ADD_USE_EXISTING, None);
         }
@@ -229,6 +243,17 @@ mod tests {
         let der = include_bytes!("../../tests/fixtures/test-signer.der");
         let r = build_chain(der, &[], &[], Utc::now(), false).unwrap();
         assert!(r.trusted.is_err());
+    }
+
+    #[test]
+    fn neac_bundle_is_whole_and_fills_missing_issuer() {
+        assert!(neac_certs().count() > 50);
+        assert!(neac_certs().all(|d| CertInfo::parse(d).is_ok()));
+        // CA trung gian không đi kèm chữ ký: chuỗi vẫn dựng tới gốc nhờ gói NEAC.
+        let ca = neac_certs().find(|d| CertInfo::parse(d).is_ok_and(|c| c.subject_cn == "VNPT SmartCA RS")).unwrap();
+        let at = DateTime::from_timestamp(1_787_000_000, 0).unwrap(); // 08/2026
+        let r = build_chain(ca, &[], &[], at, false).unwrap();
+        assert!(r.chain.len() >= 2, "{:?}", r.trusted);
     }
 
     #[test]

@@ -83,11 +83,7 @@ impl MocApp {
         let Some(item) = self.verify_items.get_mut(idx) else { return };
         item.status = VerifyStatus::Checking;
         let path = item.path.clone();
-        let opts = VerifyOptions {
-            online: self.settings.verify_online,
-            extra_roots: Vec::new(),
-            password: item.password.clone(),
-        };
+        let opts = VerifyOptions { online: true, extra_roots: Vec::new(), password: item.password.clone() };
         cx.spawn(async move |this, cx| {
             let p = path.clone();
             let res = cx.background_executor().spawn(async move { verify_path(&p, &opts) }).await;
@@ -133,12 +129,6 @@ impl MocApp {
     pub fn clear_verify_items(&mut self, cx: &mut Context<Self>) {
         self.verify_items.clear();
         cx.notify();
-    }
-
-    pub fn set_verify_online(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.settings.verify_online = on;
-        self.settings.save();
-        self.recheck_all(cx);
     }
 
     /// Hỏi mật khẩu cho PDF thứ `idx` trong danh sách kiểm.

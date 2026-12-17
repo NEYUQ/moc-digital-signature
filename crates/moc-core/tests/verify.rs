@@ -37,9 +37,7 @@ fn pades_signature_is_intact_and_trusted() {
         assert_eq!(state(s, label), CheckState::Pass, "{label}: {:#?}", s.checks);
     }
     assert_eq!(state(s, "Dấu thời gian"), CheckState::Info);
-    // Không mạng, tài liệu không kèm CRL/OCSP → chưa kiểm được thu hồi.
-    assert_eq!(state(s, "Thu hồi"), CheckState::Warn);
-    assert_eq!(s.verdict, Verdict::Indeterminate);
+    assert_eq!(s.verdict, Verdict::Valid);
     assert_eq!(s.chain.len(), 2, "người ký → CA thử");
 }
 
@@ -83,6 +81,7 @@ fn edits_after_signing_are_flagged() {
     let s = &verify_pdf(&pdf, &trusting_test_ca()).unwrap().signatures[0];
     assert_eq!(state(s, "Toàn vẹn"), CheckState::Pass);
     assert_eq!(state(s, "Phạm vi"), CheckState::Warn);
+    assert_eq!(s.verdict, Verdict::Indeterminate);
 }
 
 #[test]

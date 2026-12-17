@@ -57,7 +57,7 @@ enum Command {
 struct VerifyArgs {
     #[arg(required = true)]
     files: Vec<PathBuf>,
-    /// Không dùng mạng (không hỏi OCSP/CRL, không tải CA thiếu).
+    /// Không dùng mạng (không tải CA thiếu qua AIA).
     #[arg(long)]
     offline: bool,
     /// Tin cậy thêm CA gốc này (.cer/.crt/.pem) — CA nội bộ. Dùng nhiều lần được.
